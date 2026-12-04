@@ -257,6 +257,11 @@ fn needs_horizontal_scroll(widths: &[f32;12], spacing: f32, available: f32) -> b
     table_extent(widths, spacing) > available + 0.5
 }
 
+// Two text lines plus the interline gap and vertical breathing room.
+fn study_row_height(body_height: f32, detail_height: f32) -> f32 {
+    (body_height + detail_height.max(12.0) + 2.0 + 8.0).ceil().max(40.0)
+}
+
 fn cell_text(ui: &mut egui::Ui, value: &str) {
     ui.add(egui::Label::new(value).truncate()).on_hover_text(value);
 }
@@ -463,6 +468,8 @@ impl Worklist {
             let spacing = ui.spacing().item_spacing.x;
             let widths = column_widths(&layout, available, spacing);
             let overflow = needs_horizontal_scroll(&widths, spacing, available);
+            let row_height = study_row_height(ui.text_style_height(&egui::TextStyle::Body),
+                ui.text_style_height(&egui::TextStyle::Small));
             let mut render_table = |ui: &mut egui::Ui| {
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
@@ -506,7 +513,7 @@ impl Worklist {
                                 let grip = egui::Rect::from_min_max(
                                     egui::pos2(cell.right() - 5.0, cell.top()),
                                     egui::pos2(cell.right(), cell.bottom()));
-                                let handle = ui.interact(grip, ui.id().with(("resize_column", i)), egui::Sense::drag());
+                                let handle = ui.interact(grip, ui.scope_id().with(("resize_column", i)), egui::Sense::drag());
                                 if handle.hovered() || handle.dragged() {
                                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                                     let x = if handle.dragged() {
@@ -524,7 +531,7 @@ impl Worklist {
                             });
                         }
                     }).body(|body| {
-                        body.rows(32.0, rows.len(), |mut row| {
+                        body.rows(row_height, rows.len(), |mut row| {
                             let s = &rows[row.index()];
                             row.set_selected(self.selected.contains(&s.id));
                             row.col(|ui| {
@@ -536,7 +543,7 @@ impl Worklist {
                             for i in order {
                                 row.col(|ui| match i {
                                 0 => { ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.spacing_mut().item_spacing.y = 2.0;
                                     ui.spacing_mut().interact_size.y = 12.0;
                                     ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate()).on_hover_text(&s.patient);
                                     ui.horizontal(|ui| {
@@ -714,6 +721,13 @@ mod tests{
         assert!((large.iter().sum::<f32>() + 77.0 - 1900.0).abs() < 0.1);
         assert!(large[1] > small[1]);
         assert_eq!(large[0], small[0]);
+    }
+
+    #[test]
+    fn patient_row_height_reserves_both_lines() {
+        assert_eq!(study_row_height(14.0, 12.0), 40.0);
+        assert!(study_row_height(20.0, 16.0) >= 46.0);
+        assert!(study_row_height(14.0, 8.0) >= 36.0);
     }
 
     #[test]
