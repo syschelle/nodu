@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.3 Windows GUI subsystem
+
+A Windows 11 user screenshot confirms that v0.1.2 starts with an additional console window. v0.1.3 selects the GUI subsystem for Windows release builds, retaining console diagnostics in local debug builds. Windows CI verifies PE subsystem 2 before artifact upload. CI and manual launch retest pending. Extract and double-click the new executable from Explorer; verify only the nodu window appears, both themes still work, and closing nodu exits the process. A successful PE check alone is not a manual launch test.
+
 ## v0.1.2 theme correction
 
 Windows 11 user smoke test of v0.1.1 confirmed that the executable launches and accepts a DIMSE FQDN with an explicit port. Light mode changed controls and text but left the content background black. v0.1.2 uses a full-size themed CentralPanel and requests repaint on theme changes. CI and visual retest pending. Verify both themes, repeated switching, resize/maximize, and startup with saved theme; the entire content area must follow the selected theme. Do not treat compilation alone as visual validation.

@@ -26,6 +26,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
       - run: cargo +stable build --release --package nodu-client --target x86_64-pc-windows-msvc
+      - name: Verify Windows GUI subsystem
+        shell: pwsh
+        run: |
+          $exe = "target/x86_64-pc-windows-msvc/release/nodu.exe"
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path $exe).Path)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550) { throw "Invalid PE signature" }
+          $subsystem = [BitConverter]::ToUInt16($bytes, ($pe + 24 + 68))
+          if ($subsystem -ne 2) { throw "Expected IMAGE_SUBSYSTEM_WINDOWS_GUI (2), got $subsystem" }
+          Write-Host "Verified Windows GUI subsystem (2)"
       - name: Record SHA-256
         shell: pwsh
         run: |

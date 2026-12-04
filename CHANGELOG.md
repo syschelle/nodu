@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 – Windows GUI subsystem (unreleased)
+
+- Launch the Windows release executable without a separate console window.
+- Retain the console for local debug builds.
+- Verify the executable's PE GUI subsystem in Windows CI before uploading the artifact.
+
+CI and Windows launch retest pending.
+
 ## 0.1.2 – theme background fix (unreleased)
 
 - Paint the complete desktop content area using the active egui theme.
