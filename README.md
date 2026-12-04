@@ -2,7 +2,7 @@
 
 Native Rust PACS client and future Kubernetes management service for DeepUnity DICOM Services.
 
-**Status: v0.1.4 development prototype. Not for clinical use.**
+**Status: v0.1.5 development prototype. Not for clinical use.**
 
 The governing requirements are in [NODU_DREHBUCH.md](NODU_DREHBUCH.md) (v1.3).
 
@@ -34,15 +34,17 @@ Target platforms: Windows 11 x86_64, macOS 26+ Apple Silicon; Linux x86_64 for t
 
 ## Download development releases
 
-After successful CI, a maintainer may tag the approved main commit with its exact workspace version (for example `v0.1.4`). Pushing that tag triggers the normal test and Windows build jobs, followed by the release publication job. The tag must match the Cargo workspace version and have a matching `RELEASE_NOTES_vX.Y.Z.md` file. The tagged commit must be in main history. The workflow verifies the downloaded EXE checksum and publishes `nodu.exe` and `nodu.exe.sha256` under [GitHub Releases](https://github.com/syschelle/nodu/releases) as an unsigned development prerelease. It never replaces an existing release automatically. Ordinary pushes and pull requests continue to produce temporary Actions artifacts only. Publication requires repository policy to allow the workflow's contents-write permission.
+After successful CI, a maintainer may tag the approved main commit with its exact workspace version (for example `v0.1.5`). Pushing that tag triggers the normal test and Windows build jobs, followed by the release publication job. The tag must match the Cargo workspace version and have a matching `RELEASE_NOTES_vX.Y.Z.md` file. The tagged commit must be in main history. The workflow verifies the downloaded EXE checksum and publishes `nodu.exe` and `nodu.exe.sha256` under [GitHub Releases](https://github.com/syschelle/nodu/releases) as an unsigned development prerelease. It never replaces an existing release automatically. Ordinary pushes and pull requests continue to produce temporary Actions artifacts only. Publication requires repository policy to allow the workflow's contents-write permission.
 
 Example, after approving and merging the release workflow and confirming the current version:
 
 ```sh
 git checkout main
 git pull --ff-only
-git tag -a v0.1.4 -m "nodu v0.1.4"
-git push origin v0.1.4
+git tag -a v0.1.5 -m "nodu v0.1.5"
+git push origin v0.1.5
 ```
 
 Do not move an existing tag. Do not tag an unapproved commit. Clinical releases require a separate validated and signed release process.
+
+The worklist uses a native egui_extras 0.37 table with adaptive column widths, compact virtualized rows and a fixed header. Narrow windows retain all columns through horizontal scrolling. Saved lists initially collapse the search editor; its one-line summary describes the applied criteria only. New searches open the editor. Both themes use the same logical layout and larger text sizes. No real DICOM connections are implemented.
