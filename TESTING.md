@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.6 compact UI
+
+Tests cover exact applied criteria summaries without a count prefix, empty/free-text-only summaries, and age calculation including birthdays, future dates and leap days. Manual Windows 11 acceptance: check toolbar at minimum and maximized sizes, settings gear and language dropdown, red connection dots with explanatory tooltips, visible gold favorite star, 12-point blue sex symbols with heavy strokes and no backgrounds, date/age for synthetic female/male/diverse examples, both themes, row selection and padded footer at the minimum window height and high DPI. The demo age reference is 2026-12-04. CI and visual validation pending. Actual network connections and clinical use remain out of scope.
+
 ## v0.1.5 responsive worklist
 
 New tests cover summaries of active criteria (empty criteria excluded, localized dates, AND/OR and free text), automatic collapse for saved worklists, and proportional distribution of spare column width with minimum widths preserved. CI and manual visual verification pending. On Windows 11 check 1366x768, 1920x1080 and 3840x2160 at typical OS scaling (100%, 125%, 150%, 200% as applicable). Resize/maximize, collapse the sidebar, toggle search criteria and themes. Confirm that the table uses the available width/height, its header stays visible while scrolling, text is readable without forced wrapping, all columns remain available by horizontal scrolling when narrow, and the footer stays visible. Check selection, sorting, empty results, pending criteria vs applied summary, filter persistence, and compatibility with v0.1.4 settings. No live queries or clinical validation.

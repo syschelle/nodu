@@ -2,7 +2,7 @@
 
 Native Rust PACS client and future Kubernetes management service for DeepUnity DICOM Services.
 
-**Status: v0.1.5 development prototype. Not for clinical use.**
+**Status: v0.1.6 development prototype. Not for clinical use.**
 
 The governing requirements are in [NODU_DREHBUCH.md](NODU_DREHBUCH.md) (v1.3).
 
@@ -48,3 +48,5 @@ git push origin v0.1.5
 Do not move an existing tag. Do not tag an unapproved commit. Clinical releases require a separate validated and signed release process.
 
 The worklist uses a native egui_extras 0.37 table with adaptive column widths, compact virtualized rows and a fixed header. Narrow windows retain all columns through horizontal scrolling. Saved lists initially collapse the search editor; its one-line summary describes the applied criteria only. New searches open the editor. Both themes use the same logical layout and larger text sizes. No real DICOM connections are implemented.
+
+Version 0.1.6 compacts the toolbar, uses painted settings/favorite/sex icons, color-only connection indicators with tooltips, a language dropdown, an applied-criteria summary without a count prefix, and a padded footer. Patient age is calculated on the fixed synthetic demo date (2026-12-04); no real connection status or clinical data is available yet. All service dots are red until connection handling is implemented.

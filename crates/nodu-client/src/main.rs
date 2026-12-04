@@ -2,6 +2,7 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 mod config;
 mod worklist;
+mod icons;
 
 use config::{Language, Settings};
 use eframe::egui;
@@ -169,23 +170,34 @@ impl eframe::App for NoduApp {
         let before = (self.settings.dark, self.settings.language);
         egui::Panel::top("nodu_header").show(ui, |ui| {
             let l = self.settings.language;
-            ui.horizontal_wrapped(|ui| {
-                ui.label(egui::RichText::new("nodu").size(30.0));
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("nodu").size(25.0).strong());
                 ui.small(format!("v{VERSION}"));
                 ui.separator();
-                ui.label("Native PACS-Client");
                 ui.colored_label(ui.visuals().warn_fg_color, l.text("VIEWING · Nicht für klinische Nutzung", "VIEWING · Not for clinical use"));
-                ui.separator();
-                for name in ["DDS", "Keycloak", "nodu Server"] {
-                    ui.label(egui::RichText::new(format!("● {name} · Offline")).color(if self.settings.dark { egui::Color32::from_rgb(170, 179, 190) } else { egui::Color32::from_rgb(72, 83, 99) })).on_hover_text(l.text("Offline – keine Verbindung implementiert", "Offline – connection not implemented"));
-                }
-                ui.separator();
-                if ui.button(if self.settings.dark { l.text("Hell", "Light") } else { l.text("Dunkel", "Dark") }).clicked() {
-                    self.settings.dark = !self.settings.dark;
-                }
-                ui.selectable_value(&mut self.settings.language, Language::German, "DE");
-                ui.selectable_value(&mut self.settings.language, Language::English, "EN");
-                if ui.button(l.text("Einstellungen", "Settings")).clicked() { self.settings_open = true; }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::settings_button(ui).on_hover_text(l.text("Einstellungen", "Settings")).clicked() {
+                        self.settings_open = true;
+                    }
+                    egui::ComboBox::from_id_salt("header_language").width(48.0)
+                        .selected_text(self.settings.language.text("DE", "EN"))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.settings.language, Language::German, "DE");
+                            ui.selectable_value(&mut self.settings.language, Language::English, "EN");
+                        });
+                    if ui.button(if self.settings.dark { l.text("Hell", "Light") } else { l.text("Dunkel", "Dark") }).clicked() {
+                        self.settings.dark = !self.settings.dark;
+                    }
+                    ui.separator();
+                    // No live connections in this prototype: all three services are disconnected.
+                    for name in ["nodu Server", "Keycloak", "DDS"] {
+                        ui.horizontal(|ui| {
+                            ui.label(name);
+                            icons::connection_dot(ui, false, false)
+                                .on_hover_text(l.text("Keine Verbindung – noch nicht implementiert", "Disconnected – not implemented yet"));
+                        });
+                    }
+                });
             });
         });
         if before != (self.settings.dark, self.settings.language) {

@@ -1,4 +1,4 @@
-use crate::config::Language;
+use crate::{config::Language, icons};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 use serde::{Deserialize, Serialize};
@@ -146,8 +146,37 @@ fn demo_studies() -> Vec<Study> {
     ].into_iter().enumerate().map(|(i,(modality,date,time,description,service,physician,location))| Study {
         patient: format!("Demo, Patient {:02}",i+1), id: format!("TEST-{:02}",i+1),
         modality,date,time,accession:format!("ACC-TEST-{:02}",i+1),description,service,physician,location,
-        birth:format!("1980-03-{:02}",i+10),sex:if i.is_multiple_of(2) {"w"} else {"m"},status:i%3
+        birth:format!("1980-03-{:02}",i+10),sex:if i == 3 {"d"} else if i.is_multiple_of(2) {"w"} else {"m"},status:i%3
     }).collect()
+}
+
+fn parse_date(value: &str) -> Option<(u32, u32, u32)> {
+    let (year, rest) = value.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    if year.len() != 4 || month.len() != 2 || day.len() != 2 { return None; }
+    let y: u32 = year.parse().ok()?;
+    let m: u32 = month.parse().ok()?;
+    let d: u32 = day.parse().ok()?;
+    let max_day = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if y.is_multiple_of(400) || (y.is_multiple_of(4) && !y.is_multiple_of(100)) => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if y == 0 || d == 0 || d > max_day { return None; }
+    Some((y, m, d))
+}
+
+fn age_on(birth: &str, reference: &str) -> Option<u32> {
+    let (by, bm, bd) = parse_date(birth)?;
+    let (ry, rm, rd) = parse_date(reference)?;
+    if (by, bm, bd) > (ry, rm, rd) { return None; }
+    Some(ry - by - u32::from((rm, rd) < (bm, bd)))
+}
+
+fn display_birth(value: &str) -> String {
+    parse_date(value).map_or_else(|| "—".into(), |(y,m,d)| format!("{d:02}.{m:02}.{y:04}"))
 }
 
 fn filter_summary(f: &Filter, l: Language) -> String {
@@ -161,20 +190,17 @@ fn filter_summary(f: &Filter, l: Language) -> String {
         } else { c.value.trim().to_owned() };
         format!("{} {} {}", c.field.label(l), c.op.label(l), value)
     }).collect();
-    let mut result = if parts.is_empty() {
-        l.text("Keine aktiven Kriterien", "No active criteria").to_owned()
-    } else {
-        format!("{} ({}) · {}", l.text("Aktive Kriterien", "Active criteria"), parts.len(),
-            parts.join(if f.any { l.text(" ODER ", " OR ") } else { l.text(" UND ", " AND ") }))
-    };
+    let mut result = parts.join(if f.any { l.text(" ODER ", " OR ") } else { l.text(" UND ", " AND ") });
     if !f.query.trim().is_empty() {
-        result.push_str(&format!(" · {}: {}", l.text("Freitext", "Free text"), f.query.trim()));
+        if !result.is_empty() { result.push_str(" · "); }
+        result.push_str(&format!("{}: {}", l.text("Freitext", "Free text"), f.query.trim()));
     }
+    if result.is_empty() { result = l.text("Keine Suchkriterien", "No search criteria").into(); }
     result
 }
 
 // Logical points, independent of OS display scaling. Flexible columns share spare width.
-const MIN_COLUMN_WIDTHS: [f32; 12] = [26.0, 170.0, 90.0, 48.0, 96.0, 65.0, 115.0, 130.0, 135.0, 120.0, 120.0, 140.0];
+const MIN_COLUMN_WIDTHS: [f32; 12] = [26.0, 190.0, 90.0, 48.0, 96.0, 65.0, 115.0, 130.0, 135.0, 120.0, 120.0, 140.0];
 const COLUMN_WEIGHTS: [f32; 12] = [0.0, 2.4, 0.6, 0.0, 0.2, 0.0, 0.6, 1.8, 1.5, 1.2, 1.5, 0.7];
 
 fn column_widths(available: f32, spacing: f32) -> [f32; 12] {
@@ -190,7 +216,7 @@ fn cell_text(ui: &mut egui::Ui, value: &str) {
 
 fn primary_button(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
     ui.add_sized([width, 30.0], egui::Button::new(egui::RichText::new(text).strong().color(egui::Color32::WHITE))
-        .fill(egui::Color32::from_rgb(0, 108, 182)))
+        .fill(icons::ACTION_BLUE))
 }
 
 struct SaveDialog { group_only: bool, name: String, group: Option<usize>, new_group: String, favorite: bool, error: String }
@@ -271,7 +297,10 @@ impl Worklist {
             ui.strong(l.text("Favoriten","Favorites"));
             for (i,g) in self.library.groups.iter().enumerate(){
                 for (j,f) in g.filters.iter().enumerate().filter(|(_,f)|f.favorite){
-                    if ui.selectable_label(self.active==Some((i,j)),format!("★ {}  {}",f.name,self.count(f))).clicked(){choice=Some((i,j));}
+                    ui.horizontal(|ui| {
+                        icons::favorite_star(ui);
+                        if ui.selectable_label(self.active==Some((i,j)),format!("{}  {}",f.name,self.count(f))).clicked(){choice=Some((i,j));}
+                    });
                 }
             }
             if let Some(index)=choice{self.open_filter(index);}
@@ -302,14 +331,15 @@ impl Worklist {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                let toggle = if self.criteria_open { l.text("▾ Suchkriterien ausblenden", "▾ Hide criteria") }
-                    else { l.text("▸ Suchkriterien anzeigen", "▸ Show criteria") };
-                if ui.button(toggle).clicked() { self.criteria_open = !self.criteria_open; }
+                let hint = if self.criteria_open { l.text("Suchkriterien ausblenden", "Hide criteria") }
+                    else { l.text("Suchkriterien anzeigen", "Show criteria") };
+                if icons::chevron_button(ui, self.criteria_open).on_hover_text(hint).clicked() { self.criteria_open = !self.criteria_open; }
                 if !self.criteria_open {
                     if pending { ui.colored_label(ui.visuals().warn_fg_color, l.text("Nicht angewendet", "Not applied")); }
                     ui.add(egui::Label::new(egui::RichText::new(&summary).color(ui.visuals().hyperlink_color)).truncate())
                         .on_hover_text(&summary);
                 } else {
+                    ui.strong(l.text("Suchkriterien", "Search criteria"));
                     ui.label(l.text("Verknüpfung:", "Match:"));
                     ui.selectable_value(&mut self.draft.any, false, l.text("UND", "AND"));
                     ui.selectable_value(&mut self.draft.any, true, l.text("ODER", "OR"));
@@ -360,8 +390,22 @@ impl Worklist {
             l.text("Beschreibung", "Description"), l.text("Anf. Stelle", "Requesting service"),
             l.text("Anf. Arzt", "Requesting physician"), l.text("Ort", "Location"), l.text("Status", "Status")];
 
-        // Keep the footer anchored and allow the table to grow in both directions.
-        let height = (ui.available_height() - 42.0).max(90.0);
+        // Reserve the footer before laying out the table; never let a scroll area overlap it.
+        egui::Panel::bottom("worklist_footer").exact_size(48.0).resizable(false).show(ui, |ui| {
+            egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 8)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(format!("{} {} · {} {}", rows.len(), l.text("Studien", "studies"), self.selected.len(), l.text("ausgewählt", "selected")));
+                    if ui.button(l.text("Aktualisieren", "Refresh")).clicked() { self.search(); }
+                    if self.draft != self.applied {
+                        ui.colored_label(ui.visuals().warn_fg_color, l.text("Nicht angewendet", "Not applied"));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.small(l.text("Synthetische Daten", "Synthetic data"));
+                    });
+                });
+            });
+        });
+        let height = (ui.available_height() - 12.0).max(55.0);
         let available = (ui.available_width() - 20.0).max(0.0);
         let spacing = ui.spacing().item_spacing.x;
         let widths = column_widths(available, spacing);
@@ -406,7 +450,16 @@ impl Worklist {
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 0.0;
                                     ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate()).on_hover_text(&s.patient);
-                                    ui.add(egui::Label::new(egui::RichText::new(format!("*{} | {}", s.birth, s.sex)).small()).truncate());
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        let age = age_on(&s.birth, DEMO_TODAY).map_or_else(
+                                            || "—".to_owned(), |age| format!("{age} {}", l.text("J.", "yr")));
+                                        let birth = if l == Language::German {
+                                            display_birth(&s.birth)
+                                        } else { s.birth.clone() };
+                                        ui.add(egui::Label::new(egui::RichText::new(format!("*{birth} · {age}")).small()).truncate());
+                                        icons::sex_symbol(ui, s.sex, l);
+                                    });
                                 });
                             });
                             for i in 1..10 { row.col(|ui| cell_text(ui, &key(s, i))); }
@@ -425,15 +478,7 @@ impl Worklist {
                     }
                 });
         });
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(format!("{} {} · {} {}", rows.len(), l.text("Studien", "studies"), self.selected.len(), l.text("ausgewählt", "selected")));
-            if ui.button(l.text("Aktualisieren", "Refresh")).clicked() { self.search(); }
-            if self.draft != self.applied {
-                ui.colored_label(ui.visuals().warn_fg_color, l.text("Suchkriterien geändert – noch nicht angewendet", "Search criteria changed – not applied"));
-            }
-            ui.small(l.text("Synthetische Daten · Offline", "Synthetic data · Offline"));
-        });
+
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, l: Language) {
@@ -516,14 +561,33 @@ mod tests{
     fn summary_uses_applied_values_only() {
         let mut f = Library::default().groups[0].filters[0].clone();
         let text = filter_summary(&f, Language::German);
-        assert!(text.contains("Aktive Kriterien (2)"));
-        assert!(text.contains("Modalität = CT UND Zeitraum = heute"));
+        assert_eq!(text, "Modalität = CT UND Zeitraum = heute");
         assert!(!text.contains("Accession Number"));
         f.any = true;
         f.query = "TEST-04".into();
         let text = filter_summary(&f, Language::English);
         assert!(text.contains("Modality = CT OR Date = today"));
         assert!(text.contains("Free text: TEST-04"));
+    }
+
+    #[test]
+    fn age_respects_birthdays_and_invalid_dates() {
+        assert_eq!(age_on("1980-12-05", DEMO_TODAY), Some(45));
+        assert_eq!(age_on("1980-12-04", DEMO_TODAY), Some(46));
+        assert_eq!(age_on("2026-12-04", DEMO_TODAY), Some(0));
+        assert_eq!(age_on("2026-12-05", DEMO_TODAY), None);
+        assert_eq!(age_on("1900-02-29", DEMO_TODAY), None);
+        assert_eq!(age_on("2000-02-29", "2026-02-28"), Some(25));
+        assert_eq!(age_on("2000-02-29", "2026-03-01"), Some(26));
+        assert_eq!(display_birth("1980-03-10"), "10.03.1980");
+    }
+
+    #[test]
+    fn empty_and_free_text_only_summary() {
+        let mut f = Filter::default();
+        assert_eq!(filter_summary(&f, Language::German), "Keine Suchkriterien");
+        f.query = "TEST-04".into();
+        assert_eq!(filter_summary(&f, Language::English), "Free text: TEST-04");
     }
 
     #[test]
