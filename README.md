@@ -2,7 +2,7 @@
 
 Native Rust PACS client and future Kubernetes management service for DeepUnity DICOM Services.
 
-**Status: v0.1.2 development prototype. Not for clinical use.**
+**Status: v0.1.3 development prototype. Not for clinical use.**
 
 The governing requirements are in [NODU_DREHBUCH.md](NODU_DREHBUCH.md) (v1.3).
 
@@ -25,7 +25,7 @@ cargo build --release -p nodu-client --target x86_64-pc-windows-msvc
 .\target\x86_64-pc-windows-msvc\release\nodu.exe
 ```
 
-GitHub Actions uploads the unsigned development executable and SHA-256 checksum as `nodu-windows-x64` after successful CI. Extract the artifact and run only on a test workstation. A console is intentionally retained for startup diagnostics.
+GitHub Actions uploads the unsigned development executable and SHA-256 checksum as `nodu-windows-x64` after successful CI. Extract the artifact and run only on a test workstation. Windows release builds use the GUI subsystem and do not open a separate console. Local debug builds retain a console for startup diagnostics. Persistent startup logging is pending.
 
 Settings are stored in the user's configuration directory (Windows: `%LOCALAPPDATA%\nodu\settings.json`). They contain endpoints and UI preferences only. Do not enter credentials or patient information. All three hosts must be valid before saving.
 
