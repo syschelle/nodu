@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.8 – flat table header and live column gestures (unreleased)
+
+- Use a continuous square-corner gray header with centered captions and subtle column dividers in both themes.
+- Preview column resizing and reordering live in the header and body, relative to the gesture baseline.
+- Save the final layout on release; Escape cancels without writing preferences.
+- Preserve existing UI, responsive sizing, sort behavior, and personal column configuration.
+- Add regression tests for resize clamping and reversible column movements.
+
+CI and Windows visual validation pending. Synthetic data only.
+
 ## 0.1.7 – personal worklist columns (unreleased)
 
 - Request a 1920×1080 normal window and start maximized, respecting the OS work area.
