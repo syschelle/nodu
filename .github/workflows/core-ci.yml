@@ -2,6 +2,7 @@ name: Core CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -9,10 +10,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libwayland-dev
       - run: cargo +stable test --workspace
       - run: cargo +stable clippy --workspace --all-targets -- -D warnings
+  windows-build:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+      - run: cargo +stable build --release --package nodu-client --target x86_64-pc-windows-msvc
+      - name: Record SHA-256
+        shell: pwsh
+        run: |
+          $exe = "target/x86_64-pc-windows-msvc/release/nodu.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  nodu.exe" | Set-Content -Encoding ascii "target/x86_64-pc-windows-msvc/release/nodu.exe.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nodu-windows-x64
+          path: |
+            target/x86_64-pc-windows-msvc/release/nodu.exe
+            target/x86_64-pc-windows-msvc/release/nodu.exe.sha256
+          if-no-files-found: error
+          retention-days: 30

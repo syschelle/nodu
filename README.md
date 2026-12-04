@@ -1,19 +1,32 @@
 # nodu
 
-Native Rust PACS client and Kubernetes management service for DeepUnity DICOM Services.
+Native Rust PACS client and future Kubernetes management service for DeepUnity DICOM Services.
 
-**Status: v0.1.0 development bootstrap; not a usable viewer and not for clinical use.**
+**Status: v0.1.1 development prototype. Not for clinical use.**
 
 The governing requirements are in [NODU_DREHBUCH.md](NODU_DREHBUCH.md) (v1.3).
 
-The initial `nodu-core` crate contains endpoint validation, a default Calling AET helper, a minimum polling interval and operating/logging mode definitions. It does not open network connections or enforce authentication. Default ports are provisional and must be verified against DDS.
+The native client uses egui/eframe and wgpu. It provides German/English, dark/light themes, version display and local host configuration with IP/FQDN and optional ports. No network connections, DICOM display, authentication, installer or central configuration enforcement exist yet. Windows software rendering fallback and Apple Silicon/Metal validation remain pending.
+
+## Build and test
 
 With Rust stable installed:
 
 ```sh
-cargo fmt --all
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+cargo run -p nodu-client
 ```
 
-Target platforms: Windows 11 x86_64, macOS 26+ Apple Silicon; Linux x86_64 for the future Kubernetes service. Native UI/rendering, server, Helm, DICOM, Keycloak, installation packages and web support are pending. No licence has been selected; keep the repository private.
+On Windows x64:
+
+```powershell
+cargo build --release -p nodu-client --target x86_64-pc-windows-msvc
+.\target\x86_64-pc-windows-msvc\release\nodu.exe
+```
+
+GitHub Actions uploads the unsigned development executable and SHA-256 checksum as `nodu-windows-x64` after successful CI. Extract the artifact and run only on a test workstation. A console is intentionally retained for startup diagnostics.
+
+Settings are stored in the user's configuration directory (Windows: `%LOCALAPPDATA%\nodu\settings.json`). They contain endpoints and UI preferences only. Do not enter credentials or patient information. All three hosts must be valid before saving.
+
+Target platforms: Windows 11 x86_64, macOS 26+ Apple Silicon; Linux x86_64 for the future Kubernetes service. No licence has been selected; keep the repository private.

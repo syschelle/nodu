@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1 – native client prototype (unreleased)
+
+- Add native egui/wgpu desktop client and version display.
+- Add German/English and dark/light UI preferences.
+- Add validated nodu, DIMSE and Keycloak host configuration and local JSON persistence.
+- Add explicit non-clinical VIEWING prototype indication.
+- Add Windows x64 release-build workflow and SHA-256 artifact.
+- Add configuration persistence tests and update documentation.
+
+No clinical functionality, live network connections, MSI, central enrollment or validated renderer fallback yet.
+
 ## 0.1.0 – development bootstrap (unreleased)
 
 - Preserve the v1.3 architecture and requirements baseline.
