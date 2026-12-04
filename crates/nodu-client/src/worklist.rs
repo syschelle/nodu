@@ -197,7 +197,7 @@ impl Worklist {
             new_group:String::new(),favorite:self.draft.favorite,error:String::new()});
     }
     fn sidebar(&mut self,ui:&mut egui::Ui,l:Language) {
-        if ui.button(if self.collapsed {"»"}else{"«"}).on_hover_text(l.text("Seitenleiste umschalten","Toggle sidebar")).clicked(){self.collapsed=!self.collapsed;}
+        if ui.button(if self.collapsed {"»"}else{"«"}).on_hover_text(l.text("Seitenleiste umschalten","Toggle sidebar")).clicked(){self.collapsed= !self.collapsed;}
         if self.collapsed {return;}
         egui::ScrollArea::vertical().show(ui,|ui|{
             if ui.selectable_label(!self.demo && self.active.is_some(),"▤  Worklist").clicked(){
@@ -255,7 +255,7 @@ impl Worklist {
     fn criteria(&mut self,ui:&mut egui::Ui,l:Language){
         egui::Frame::group(ui.style()).show(ui,|ui|{
             ui.horizontal_wrapped(|ui|{
-                if ui.small_button(if self.criteria_open {"▾"}else{"▸"}).clicked(){self.criteria_open=!self.criteria_open;}
+                if ui.small_button(if self.criteria_open {"▾"}else{"▸"}).clicked(){self.criteria_open= !self.criteria_open;}
                 ui.strong(l.text("Suchkriterien","Search criteria"));
                 ui.label(l.text("Verknüpfung:","Match:"));
                 ui.selectable_value(&mut self.draft.any,false,l.text("UND","AND"));
@@ -290,7 +290,7 @@ impl Worklist {
                 ui.label("");
                 for (i,header) in headers.iter().enumerate(){
                     let label=format!("{header}{}",if self.sort==i{if self.ascending{" ▲"}else{" ▼"}}else{""});
-                    if ui.small_button(label).clicked(){if self.sort==i{self.ascending=!self.ascending;}else{self.sort=i;self.ascending=true;}}
+                    if ui.small_button(label).clicked(){if self.sort==i{self.ascending= !self.ascending;}else{self.sort=i;self.ascending=true;}}
                 }
                 ui.end_row();
                 for s in &rows{
@@ -338,7 +338,7 @@ impl Worklist {
         let Some(mut d)=self.dialog.take()else{return;};
         let mut open=true;let mut save=false;let mut cancel=false;
         egui::Window::new(if d.group_only{l.text("Neue Filtergruppe","New filter group")}else{l.text("Filter speichern","Save filter")})
-            .id(egui::Id::new("save_filter")).open(&mut open).collapsible(false).resizable(false).show(ctx,|ui|{
+            .id(egui::Id::unique("save_filter")).open(&mut open).collapsible(false).resizable(false).show(ctx,|ui|{
                 ui.set_min_width(340.0);
                 if !d.group_only{ui.label(l.text("Filtername","Filter name"));ui.text_edit_singleline(&mut d.name);
                     ui.label(l.text("Gruppe","Group"));
