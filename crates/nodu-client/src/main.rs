@@ -103,42 +103,41 @@ fn endpoint_field(ui: &mut egui::Ui, lang: Language, label: &str, value: &mut St
 impl NoduApp {
     fn settings_content(&mut self, ui: &mut egui::Ui) {
         let lang = self.settings.language;
-    ui.heading(lang.text("Serverkonfiguration", "Server configuration"));
-    ui.label(lang.text("IP-Adresse oder FQDN mit optionalem Port. Keine URL.", "IP address or FQDN with optional port. No URL."));
-    ui.small(lang.text("IPv6 mit Port: [2001:db8::1]:8443", "IPv6 with port: [2001:db8::1]:8443"));
-    ui.add_space(12.0);
-    endpoint_field(ui, lang, "nodu Server", &mut self.settings.nodu_host, Service::Nodu);
-    endpoint_field(ui, lang, "DIMSE", &mut self.settings.dimse_host, Service::Dimse);
-    endpoint_field(ui, lang, "Keycloak", &mut self.settings.keycloak_host, Service::Keycloak);
-    if self.load_failed {
-        ui.colored_label(ui.visuals().warn_fg_color, lang.text("Vorhandene Konfiguration konnte nicht geladen werden.", "Existing configuration could not be loaded."));
-        ui.checkbox(&mut self.confirm_replace, lang.text("Konfiguration ausdrücklich ersetzen", "Explicitly replace configuration"));
-    }
-    let can_save = self.path.is_some() && self.settings.validate().is_ok() && (!self.load_failed || self.confirm_replace);
-    ui.horizontal(|ui| {
-        if ui.add_enabled(can_save, egui::Button::new(lang.text("Speichern", "Save"))).clicked() {
-            self.save();
+        ui.heading(lang.text("Serverkonfiguration", "Server configuration"));
+        ui.label(lang.text("IP-Adresse oder FQDN mit optionalem Port. Keine URL.", "IP address or FQDN with optional port. No URL."));
+        ui.small(lang.text("IPv6 mit Port: [2001:db8::1]:8443", "IPv6 with port: [2001:db8::1]:8443"));
+        ui.add_space(12.0);
+        endpoint_field(ui, lang, "nodu Server", &mut self.settings.nodu_host, Service::Nodu);
+        endpoint_field(ui, lang, "DIMSE", &mut self.settings.dimse_host, Service::Dimse);
+        endpoint_field(ui, lang, "Keycloak", &mut self.settings.keycloak_host, Service::Keycloak);
+        if self.load_failed {
+            ui.colored_label(ui.visuals().warn_fg_color, lang.text("Vorhandene Konfiguration konnte nicht geladen werden.", "Existing configuration could not be loaded."));
+            ui.checkbox(&mut self.confirm_replace, lang.text("Konfiguration ausdrücklich ersetzen", "Explicitly replace configuration"));
         }
-        if ui.button(lang.text("Änderungen verwerfen", "Discard changes")).clicked() {
-            let dark = self.settings.dark;
+        let can_save = self.path.is_some() && self.settings.validate().is_ok() && (!self.load_failed || self.confirm_replace);
+        ui.horizontal(|ui| {
+            if ui.add_enabled(can_save, egui::Button::new(lang.text("Speichern", "Save"))).clicked() {
+                self.save();
+            }
+            if ui.button(lang.text("Änderungen verwerfen", "Discard changes")).clicked() {
+                let dark = self.settings.dark;
                 let language = self.settings.language;
                 self.settings = self.saved.clone();
                 self.settings.dark = dark;
                 self.settings.language = language;
-            self.confirm_replace = false;
-            self.status = None;
-    
+                self.confirm_replace = false;
+                self.status = None;
+            }
+        });
+        if self.settings.nodu_host != self.saved.nodu_host || self.settings.dimse_host != self.saved.dimse_host || self.settings.keycloak_host != self.saved.keycloak_host {
+            ui.small(lang.text("Ungespeicherte Änderungen", "Unsaved changes"));
         }
-    });
-    if self.settings.nodu_host != self.saved.nodu_host || self.settings.dimse_host != self.saved.dimse_host || self.settings.keycloak_host != self.saved.keycloak_host {
-        ui.small(lang.text("Ungespeicherte Änderungen", "Unsaved changes"));
-    }
-    if let Some((ok, message)) = &self.status {
-        if *ok { ui.label(message); }
-        else { ui.colored_label(ui.visuals().error_fg_color, message); }
-    }
-    ui.separator();
-    ui.small(lang.text("Nur lokale Konfiguration. Keine Verbindung, Anmeldung oder DICOM-Bildanzeige implementiert.", "Local configuration only. No connection, authentication or DICOM image display implemented."));
+        if let Some((ok, message)) = &self.status {
+            if *ok { ui.label(message); }
+            else { ui.colored_label(ui.visuals().error_fg_color, message); }
+        }
+        ui.separator();
+        ui.small(lang.text("Nur lokale Konfiguration. Keine Verbindung, Anmeldung oder DICOM-Bildanzeige implementiert.", "Local configuration only. No connection, authentication or DICOM image display implemented."));
     }
 }
 
@@ -156,7 +155,7 @@ impl eframe::App for NoduApp {
                 ui.colored_label(ui.visuals().warn_fg_color, l.text("VIEWING · Nicht für klinische Nutzung", "VIEWING · Not for clinical use"));
                 ui.separator();
                 for name in ["DDS", "Keycloak", "nodu Server"] {
-                    ui.label(format!("● {name}")).on_hover_text(l.text("Offline – keine Verbindung implementiert", "Offline – connection not implemented"));
+                    ui.label(egui::RichText::new(format!("● {name} · Offline")).color(egui::Color32::GRAY)).on_hover_text(l.text("Offline – keine Verbindung implementiert", "Offline – connection not implemented"));
                 }
                 ui.separator();
                 if ui.button(if self.settings.dark { l.text("☀ Hell", "☀ Light") } else { l.text("☾ Dunkel", "☾ Dark") }).clicked() {
