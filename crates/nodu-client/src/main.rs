@@ -38,6 +38,11 @@ impl NoduApp {
         apply_theme(&cc.egui_ctx, settings.dark);
         cc.egui_ctx.all_styles_mut(|style| {
             style.spacing.item_spacing = egui::vec2(7.0, 5.0);
+            style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+            style.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+            style.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
+            style.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(21.0));
+            style.spacing.interact_size.y = 25.0;
             style.spacing.button_padding = egui::vec2(9.0, 5.0);
         });
         Self { saved: settings.clone(), settings, path, load_failed, confirm_replace: false, status, worklist, settings_open: false }
@@ -64,13 +69,30 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
     let mut visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     if dark {
         visuals.panel_fill = egui::Color32::from_rgb(16, 17, 19);
+        visuals.faint_bg_color = egui::Color32::from_rgb(30, 34, 40);
         visuals.window_fill = egui::Color32::from_rgb(23, 24, 27);
         visuals.extreme_bg_color = egui::Color32::from_rgb(27, 29, 32);
         visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(34, 36, 40);
         visuals.selection.bg_fill = egui::Color32::from_rgb(16, 62, 101);
         visuals.hyperlink_color = egui::Color32::from_rgb(57, 184, 234);
     } else {
-        visuals.panel_fill = egui::Color32::from_rgb(244, 245, 247);
+        visuals.panel_fill = egui::Color32::from_rgb(247, 249, 252);
+        visuals.faint_bg_color = egui::Color32::from_rgb(228, 234, 241);
+        visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_rgb(20, 29, 42);
+        visuals.widgets.noninteractive.bg_stroke.color = egui::Color32::from_rgb(153, 165, 181);
+        visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(21, 33, 48);
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(226, 232, 240);
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(232, 237, 244);
+        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(160, 174, 191));
+        visuals.widgets.hovered.fg_stroke.color = egui::Color32::from_rgb(12, 34, 60);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(208, 228, 247);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(208, 228, 247);
+        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(38, 112, 172));
+        visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(12, 34, 60);
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(187, 217, 245);
+        visuals.selection.stroke.color = egui::Color32::from_rgb(14, 53, 91);
+        visuals.warn_fg_color = egui::Color32::from_rgb(151, 66, 0);
+        visuals.error_fg_color = egui::Color32::from_rgb(160, 24, 35);
         visuals.window_fill = egui::Color32::WHITE;
         visuals.extreme_bg_color = egui::Color32::WHITE;
         visuals.selection.bg_fill = egui::Color32::from_rgb(205, 229, 248);
@@ -155,15 +177,15 @@ impl eframe::App for NoduApp {
                 ui.colored_label(ui.visuals().warn_fg_color, l.text("VIEWING · Nicht für klinische Nutzung", "VIEWING · Not for clinical use"));
                 ui.separator();
                 for name in ["DDS", "Keycloak", "nodu Server"] {
-                    ui.label(egui::RichText::new(format!("● {name} · Offline")).color(egui::Color32::GRAY)).on_hover_text(l.text("Offline – keine Verbindung implementiert", "Offline – connection not implemented"));
+                    ui.label(egui::RichText::new(format!("● {name} · Offline")).color(if self.settings.dark { egui::Color32::from_rgb(170, 179, 190) } else { egui::Color32::from_rgb(72, 83, 99) })).on_hover_text(l.text("Offline – keine Verbindung implementiert", "Offline – connection not implemented"));
                 }
                 ui.separator();
-                if ui.button(if self.settings.dark { l.text("☀ Hell", "☀ Light") } else { l.text("☾ Dunkel", "☾ Dark") }).clicked() {
+                if ui.button(if self.settings.dark { l.text("Hell", "Light") } else { l.text("Dunkel", "Dark") }).clicked() {
                     self.settings.dark = !self.settings.dark;
                 }
                 ui.selectable_value(&mut self.settings.language, Language::German, "DE");
                 ui.selectable_value(&mut self.settings.language, Language::English, "EN");
-                if ui.button(l.text("⚙ Einstellungen", "⚙ Settings")).clicked() { self.settings_open = true; }
+                if ui.button(l.text("Einstellungen", "Settings")).clicked() { self.settings_open = true; }
             });
         });
         if before != (self.settings.dark, self.settings.language) {
