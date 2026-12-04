@@ -174,7 +174,7 @@ impl eframe::App for NoduApp {
         if self.settings_open {
             let mut open = true;
             egui::Window::new(self.settings.language.text("Einstellungen", "Settings"))
-                .id(egui::Id::new("server_settings")).open(&mut open).collapsible(false).resizable(true).default_width(490.0)
+                .id(egui::Id::unique("server_settings")).open(&mut open).collapsible(false).resizable(true).default_width(490.0)
                 .show(&ctx, |ui| { egui::ScrollArea::vertical().show(ui, |ui| self.settings_content(ui)); });
             self.settings_open = open;
         }
