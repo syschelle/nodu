@@ -2,11 +2,11 @@
 
 Native Rust PACS client and future Kubernetes management service for DeepUnity DICOM Services.
 
-**Status: v0.1.3 development prototype. Not for clinical use.**
+**Status: v0.1.4 development prototype. Not for clinical use.**
 
 The governing requirements are in [NODU_DREHBUCH.md](NODU_DREHBUCH.md) (v1.3).
 
-The native client uses egui/eframe and wgpu. It provides German/English, dark/light themes, version display and local host configuration with IP/FQDN and optional ports. No network connections, DICOM display, authentication, installer or central configuration enforcement exist yet. Windows software rendering fallback and Apple Silicon/Metal validation remain pending.
+The native client uses egui/eframe and wgpu. It provides a native PACS worklist shell with German/English, near-black dark and light themes, grouped personal filters, favorites, a collapsible sidebar, configurable criteria, AND/OR matching, free-text search and a sortable study table using synthetic data. Server settings remain in a separate dialog with IP/FQDN and optional ports. Worklists and UI preferences are stored separately in the user-local worklists.json; existing settings.json remains compatible. Enter synthetic test data only. The demo date is fixed at 2026-12-04; no live query or reporting status is available. No network connections, DICOM display, authentication, installer or central configuration enforcement exist yet. Windows software rendering fallback and Apple Silicon/Metal validation remain pending.
 
 ## Build and test
 
@@ -34,15 +34,15 @@ Target platforms: Windows 11 x86_64, macOS 26+ Apple Silicon; Linux x86_64 for t
 
 ## Download development releases
 
-After successful CI, a maintainer may tag the approved main commit with its exact workspace version (for example `v0.1.3`). Pushing that tag triggers the normal test and Windows build jobs, followed by the release publication job. The tag must match the Cargo workspace version and have a matching `RELEASE_NOTES_vX.Y.Z.md` file. The tagged commit must be in main history. The workflow verifies the downloaded EXE checksum and publishes `nodu.exe` and `nodu.exe.sha256` under [GitHub Releases](https://github.com/syschelle/nodu/releases) as an unsigned development prerelease. It never replaces an existing release automatically. Ordinary pushes and pull requests continue to produce temporary Actions artifacts only. Publication requires repository policy to allow the workflow's contents-write permission.
+After successful CI, a maintainer may tag the approved main commit with its exact workspace version (for example `v0.1.4`). Pushing that tag triggers the normal test and Windows build jobs, followed by the release publication job. The tag must match the Cargo workspace version and have a matching `RELEASE_NOTES_vX.Y.Z.md` file. The tagged commit must be in main history. The workflow verifies the downloaded EXE checksum and publishes `nodu.exe` and `nodu.exe.sha256` under [GitHub Releases](https://github.com/syschelle/nodu/releases) as an unsigned development prerelease. It never replaces an existing release automatically. Ordinary pushes and pull requests continue to produce temporary Actions artifacts only. Publication requires repository policy to allow the workflow's contents-write permission.
 
 Example, after approving and merging the release workflow and confirming the current version:
 
 ```sh
 git checkout main
 git pull --ff-only
-git tag -a v0.1.3 -m "nodu v0.1.3"
-git push origin v0.1.3
+git tag -a v0.1.4 -m "nodu v0.1.4"
+git push origin v0.1.4
 ```
 
 Do not move an existing tag. Do not tag an unapproved commit. Clinical releases require a separate validated and signed release process.
