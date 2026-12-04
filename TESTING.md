@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.4 worklist prototype
+
+Added unit tests for synthetic criteria evaluation (AND/OR/free text), local filter library round-trip and protection of a malformed worklist file against overwrite. CI and Windows visual/manual verification pending. On Windows 11, check near-black dark/light themes, DE/EN, sidebar collapse, independent group expansion, list selection, count badges, filter criteria and empty criteria, sorting, row selection, new groups and favorites, restart persistence, and opening/saving the original server settings. Verify a v0.1.3 settings.json is retained and a corrupt worklists.json is reported without replacing it. The fixed synthetic demo date is 2026-12-04; CT today returns six studies. All connectivity indicators are offline, all statuses are synthetic. Do not enter real patient information. Group rename/move/delete, drag-and-drop ordering, virtualized tables, real DDS queries and roaming profiles remain pending.
+
 ## v0.1.3 Windows GUI subsystem
 
 A Windows 11 user screenshot confirms that v0.1.2 starts with an additional console window. v0.1.3 selects the GUI subsystem for Windows release builds, retaining console diagnostics in local debug builds. Windows CI verifies PE subsystem 2 before artifact upload. CI and manual launch retest pending. Extract and double-click the new executable from Explorer; verify only the nodu window appears, both themes still work, and closing nodu exits the process. A successful PE check alone is not a manual launch test.
