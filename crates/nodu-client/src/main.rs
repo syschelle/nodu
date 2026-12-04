@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 mod config;
+mod worklist;
 
 use config::{Language, Settings};
 use eframe::egui;
@@ -16,6 +17,8 @@ struct NoduApp {
     load_failed: bool,
     confirm_replace: bool,
     status: Option<(bool, String)>,
+    worklist: worklist::Worklist,
+    settings_open: bool,
 }
 
 impl NoduApp {
@@ -27,12 +30,17 @@ impl NoduApp {
             },
             Err(error) => (None, Settings::default(), true, Some((false, error.to_string()))),
         };
+        let worklist = worklist::Worklist::new(path.as_ref().map(|p| p.with_file_name("worklists.json")));
+        let mut settings = settings;
+        let (dark, language) = worklist.preferences();
+        if let Some(dark) = dark { settings.dark = dark; }
+        if let Some(language) = language { settings.language = language; }
         apply_theme(&cc.egui_ctx, settings.dark);
         cc.egui_ctx.all_styles_mut(|style| {
-            style.spacing.item_spacing = egui::vec2(12.0, 10.0);
-            style.spacing.button_padding = egui::vec2(14.0, 8.0);
+            style.spacing.item_spacing = egui::vec2(7.0, 5.0);
+            style.spacing.button_padding = egui::vec2(9.0, 5.0);
         });
-        Self { saved: settings.clone(), settings, path, load_failed, confirm_replace: false, status }
+        Self { saved: settings.clone(), settings, path, load_failed, confirm_replace: false, status, worklist, settings_open: false }
     }
 
     fn save(&mut self) {
@@ -52,7 +60,24 @@ impl NoduApp {
 }
 
 fn apply_theme(ctx: &egui::Context, dark: bool) {
-    ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
+    let mut visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    if dark {
+        visuals.panel_fill = egui::Color32::from_rgb(16, 17, 19);
+        visuals.window_fill = egui::Color32::from_rgb(23, 24, 27);
+        visuals.extreme_bg_color = egui::Color32::from_rgb(27, 29, 32);
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(34, 36, 40);
+        visuals.selection.bg_fill = egui::Color32::from_rgb(16, 62, 101);
+        visuals.hyperlink_color = egui::Color32::from_rgb(57, 184, 234);
+    } else {
+        visuals.panel_fill = egui::Color32::from_rgb(244, 245, 247);
+        visuals.window_fill = egui::Color32::WHITE;
+        visuals.extreme_bg_color = egui::Color32::WHITE;
+        visuals.selection.bg_fill = egui::Color32::from_rgb(205, 229, 248);
+        visuals.hyperlink_color = egui::Color32::from_rgb(8, 102, 160);
+    }
+    ctx.set_visuals_of(theme, visuals);
+    ctx.set_theme(theme);
     ctx.request_repaint();
 }
 
@@ -75,63 +100,85 @@ fn endpoint_field(ui: &mut egui::Ui, lang: Language, label: &str, value: &mut St
     ui.add_space(8.0);
 }
 
+impl NoduApp {
+    fn settings_content(&mut self, ui: &mut egui::Ui) {
+        let lang = self.settings.language;
+    ui.heading(lang.text("Serverkonfiguration", "Server configuration"));
+    ui.label(lang.text("IP-Adresse oder FQDN mit optionalem Port. Keine URL.", "IP address or FQDN with optional port. No URL."));
+    ui.small(lang.text("IPv6 mit Port: [2001:db8::1]:8443", "IPv6 with port: [2001:db8::1]:8443"));
+    ui.add_space(12.0);
+    endpoint_field(ui, lang, "nodu Server", &mut self.settings.nodu_host, Service::Nodu);
+    endpoint_field(ui, lang, "DIMSE", &mut self.settings.dimse_host, Service::Dimse);
+    endpoint_field(ui, lang, "Keycloak", &mut self.settings.keycloak_host, Service::Keycloak);
+    if self.load_failed {
+        ui.colored_label(ui.visuals().warn_fg_color, lang.text("Vorhandene Konfiguration konnte nicht geladen werden.", "Existing configuration could not be loaded."));
+        ui.checkbox(&mut self.confirm_replace, lang.text("Konfiguration ausdrücklich ersetzen", "Explicitly replace configuration"));
+    }
+    let can_save = self.path.is_some() && self.settings.validate().is_ok() && (!self.load_failed || self.confirm_replace);
+    ui.horizontal(|ui| {
+        if ui.add_enabled(can_save, egui::Button::new(lang.text("Speichern", "Save"))).clicked() {
+            self.save();
+        }
+        if ui.button(lang.text("Änderungen verwerfen", "Discard changes")).clicked() {
+            let dark = self.settings.dark;
+                let language = self.settings.language;
+                self.settings = self.saved.clone();
+                self.settings.dark = dark;
+                self.settings.language = language;
+            self.confirm_replace = false;
+            self.status = None;
+    
+        }
+    });
+    if self.settings.nodu_host != self.saved.nodu_host || self.settings.dimse_host != self.saved.dimse_host || self.settings.keycloak_host != self.saved.keycloak_host {
+        ui.small(lang.text("Ungespeicherte Änderungen", "Unsaved changes"));
+    }
+    if let Some((ok, message)) = &self.status {
+        if *ok { ui.label(message); }
+        else { ui.colored_label(ui.visuals().error_fg_color, message); }
+    }
+    ui.separator();
+    ui.small(lang.text("Nur lokale Konfiguration. Keine Verbindung, Anmeldung oder DICOM-Bildanzeige implementiert.", "Local configuration only. No connection, authentication or DICOM image display implemented."));
+    }
+}
+
 impl eframe::App for NoduApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let lang = self.settings.language;
         let ctx = ui.ctx().clone();
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("nodu").size(34.0).strong());
-                    ui.label(format!("v{VERSION}"));
-                });
-                ui.label(lang.text("Native PACS-Client · Entwicklungsprototyp", "Native PACS client · development prototype"));
-                ui.colored_label(ui.visuals().warn_fg_color, lang.text("VIEWING · Nicht für klinische Nutzung", "VIEWING · Not for clinical use"));
+        let before = (self.settings.dark, self.settings.language);
+        egui::Panel::top("nodu_header").show(ui, |ui| {
+            let l = self.settings.language;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new("nodu").size(30.0));
+                ui.small(format!("v{VERSION}"));
                 ui.separator();
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.settings.language, Language::German, "DE");
-                    ui.selectable_value(&mut self.settings.language, Language::English, "EN");
-                    if ui.checkbox(&mut self.settings.dark, lang.text("Dark Mode", "Dark mode")).changed() {
-                        apply_theme(&ctx, self.settings.dark);
-                    }
-                });
-                let lang = self.settings.language;
-                ui.add_space(12.0);
-                ui.heading(lang.text("Serverkonfiguration", "Server configuration"));
-                ui.label(lang.text("IP-Adresse oder FQDN mit optionalem Port. Keine URL.", "IP address or FQDN with optional port. No URL."));
-                ui.small(lang.text("IPv6 mit Port: [2001:db8::1]:8443", "IPv6 with port: [2001:db8::1]:8443"));
-                ui.add_space(12.0);
-                endpoint_field(ui, lang, "nodu Server", &mut self.settings.nodu_host, Service::Nodu);
-                endpoint_field(ui, lang, "DIMSE", &mut self.settings.dimse_host, Service::Dimse);
-                endpoint_field(ui, lang, "Keycloak", &mut self.settings.keycloak_host, Service::Keycloak);
-                if self.load_failed {
-                    ui.colored_label(ui.visuals().warn_fg_color, lang.text("Vorhandene Konfiguration konnte nicht geladen werden.", "Existing configuration could not be loaded."));
-                    ui.checkbox(&mut self.confirm_replace, lang.text("Konfiguration ausdrücklich ersetzen", "Explicitly replace configuration"));
-                }
-                let can_save = self.path.is_some() && self.settings.validate().is_ok() && (!self.load_failed || self.confirm_replace);
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(can_save, egui::Button::new(lang.text("Speichern", "Save"))).clicked() {
-                        self.save();
-                    }
-                    if ui.button(lang.text("Änderungen verwerfen", "Discard changes")).clicked() {
-                        self.settings = self.saved.clone();
-                        self.confirm_replace = false;
-                        self.status = None;
-                        apply_theme(&ctx, self.settings.dark);
-                    }
-                });
-                if self.settings != self.saved {
-                    ui.small(lang.text("Ungespeicherte Änderungen", "Unsaved changes"));
-                }
-                if let Some((ok, message)) = &self.status {
-                    if *ok { ui.label(message); }
-                    else { ui.colored_label(ui.visuals().error_fg_color, message); }
+                ui.label("Native PACS-Client");
+                ui.colored_label(ui.visuals().warn_fg_color, l.text("VIEWING · Nicht für klinische Nutzung", "VIEWING · Not for clinical use"));
+                ui.separator();
+                for name in ["DDS", "Keycloak", "nodu Server"] {
+                    ui.label(format!("● {name}")).on_hover_text(l.text("Offline – keine Verbindung implementiert", "Offline – connection not implemented"));
                 }
                 ui.separator();
-                ui.small(lang.text("Nur lokale Konfiguration. Keine Verbindung, Anmeldung oder DICOM-Bildanzeige implementiert.", "Local configuration only. No connection, authentication or DICOM image display implemented."));
+                if ui.button(if self.settings.dark { l.text("☀ Hell", "☀ Light") } else { l.text("☾ Dunkel", "☾ Dark") }).clicked() {
+                    self.settings.dark = !self.settings.dark;
+                }
+                ui.selectable_value(&mut self.settings.language, Language::German, "DE");
+                ui.selectable_value(&mut self.settings.language, Language::English, "EN");
+                if ui.button(l.text("⚙ Einstellungen", "⚙ Settings")).clicked() { self.settings_open = true; }
             });
         });
+        if before != (self.settings.dark, self.settings.language) {
+            apply_theme(&ctx, self.settings.dark);
+            self.worklist.set_preferences(self.settings.dark, self.settings.language);
+        }
+        self.worklist.show(ui, self.settings.language);
+        if self.settings_open {
+            let mut open = true;
+            egui::Window::new(self.settings.language.text("Einstellungen", "Settings"))
+                .id(egui::Id::new("server_settings")).open(&mut open).collapsible(false).resizable(true).default_width(490.0)
+                .show(&ctx, |ui| { egui::ScrollArea::vertical().show(ui, |ui| self.settings_content(ui)); });
+            self.settings_open = open;
+        }
     }
 }
 
@@ -139,8 +186,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([850.0, 680.0])
-            .with_min_inner_size([520.0, 400.0]),
+            .with_inner_size([1440.0, 850.0])
+            .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
     eframe::run_native("nodu", options, Box::new(|cc| Ok(Box::new(NoduApp::new(cc)))))
