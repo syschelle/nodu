@@ -30,3 +30,19 @@ GitHub Actions uploads the unsigned development executable and SHA-256 checksum 
 Settings are stored in the user's configuration directory (Windows: `%LOCALAPPDATA%\nodu\settings.json`). They contain endpoints and UI preferences only. Do not enter credentials or patient information. All three hosts must be valid before saving.
 
 Target platforms: Windows 11 x86_64, macOS 26+ Apple Silicon; Linux x86_64 for the future Kubernetes service. No licence has been selected; keep the repository private.
+
+
+## Download development releases
+
+After successful CI, a maintainer may tag the approved main commit with its exact workspace version (for example `v0.1.3`). Pushing that tag triggers the normal test and Windows build jobs, followed by the release publication job. The tag must match the Cargo workspace version and have a matching `RELEASE_NOTES_vX.Y.Z.md` file. The tagged commit must be in main history. The workflow verifies the downloaded EXE checksum and publishes `nodu.exe` and `nodu.exe.sha256` under [GitHub Releases](https://github.com/syschelle/nodu/releases) as an unsigned development prerelease. It never replaces an existing release automatically. Ordinary pushes and pull requests continue to produce temporary Actions artifacts only. Publication requires repository policy to allow the workflow's contents-write permission.
+
+Example, after approving and merging the release workflow and confirming the current version:
+
+```sh
+git checkout main
+git pull --ff-only
+git tag -a v0.1.3 -m "nodu v0.1.3"
+git push origin v0.1.3
+```
+
+Do not move an existing tag. Do not tag an unapproved commit. Clinical releases require a separate validated and signed release process.
