@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.4 – native worklist prototype (unreleased)
+
+- Add compact collapsible sidebar with user-named filter groups and favorites.
+- Add editable search criteria, AND/OR, free-text filtering, counts and sortable synthetic study table.
+- Persist filter groups and UI preferences locally in a separate worklists.json file.
+- Move existing server configuration to a dedicated settings window; preserve settings.json compatibility.
+- Refine near-black dark and light theme, retain DE/EN and Windows GUI subsystem.
+- Add filtering and persistence tests.
+
+CI and Windows UI verification pending. Synthetic demo data only; no DICOM connections, authentication, or clinical functionality.
+
 ## 0.1.3 – Windows GUI subsystem (unreleased)
 
 - Launch the Windows release executable without a separate console window.
