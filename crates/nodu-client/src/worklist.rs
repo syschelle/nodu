@@ -463,7 +463,7 @@ impl Worklist {
             let spacing = ui.spacing().item_spacing.x;
             let widths = column_widths(&layout, available, spacing);
             let overflow = needs_horizontal_scroll(&widths, spacing, available);
-            let render_table = |ui: &mut egui::Ui| {
+            let mut render_table = |ui: &mut egui::Ui| {
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                         .auto_shrink([false, false]).min_scrolled_height(0.0)
