@@ -145,7 +145,7 @@ fn demo_studies() -> Vec<Study> {
     ].into_iter().enumerate().map(|(i,(modality,date,time,description,service,physician,location))| Study {
         patient: format!("Demo, Patient {:02}",i+1), id: format!("TEST-{:02}",i+1),
         modality,date,time,accession:format!("ACC-TEST-{:02}",i+1),description,service,physician,location,
-        birth:format!("1980-03-{:02}",i+10),sex:if i%2==0 {"w"} else {"m"},status:i%3
+        birth:format!("1980-03-{:02}",i+10),sex:if i.is_multiple_of(2) {"w"} else {"m"},status:i%3
     }).collect()
 }
 
@@ -203,7 +203,7 @@ impl Worklist {
             if ui.selectable_label(!self.demo && self.active.is_some(),"▤  Worklist").clicked(){
                 if let Some((i,j))=self.library.groups.iter().enumerate().find_map(|(i,g)| (!g.filters.is_empty()).then_some((i,0))){self.open_filter((i,j));}
             }
-            if ui.button(l.text("▱  Alle Studien","▱  All studies")).clicked(){self.blank(false);}
+            if ui.button(l.text("▱  Alle Studien","▱  All studies")).clicked(){self.blank(false);self.draft.name=l.text("Alle Studien","All studies").into();self.search();}
             if ui.button(l.text("⌕  Neue Suche","⌕  New search")).clicked(){self.blank(false);}
             ui.separator();
             ui.horizontal(|ui|{
@@ -301,7 +301,7 @@ impl Worklist {
                     let (status,color)=match s.status{
                         0=>(l.text("✓ Befundet","✓ Reported"),if ui.visuals().dark_mode{egui::Color32::from_rgb(73,190,115)}else{egui::Color32::from_rgb(18,112,54)}),
                         1=>(l.text("◯ In Bearbeitung","◯ In progress"),ui.visuals().hyperlink_color),
-                        _=>(l.text("◷ Ausstehend","◷ Pending"),ui.visuals().weak_text_color()),
+                        _=>(l.text("◷ Ausstehend","◷ Pending"),egui::Color32::GRAY),
                     };
                     ui.colored_label(color,status);ui.end_row();
                 }
