@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.5 – responsive worklist and improved contrast (unreleased)
+
+- Stronger light-mode text, borders, row stripes and blue action accents; larger logical font sizes in both themes.
+- Native egui_extras table with adaptive column widths, sticky header, compact virtualized rows, select-all and horizontal scrolling on narrow windows.
+- Search editor collapsed by default for saved worklists, with localized applied-filter summary, explicit unapplied-change indicator and bounded expanded editor.
+- Full-width search bar, compact adaptive sidebar and improved use of available vertical space.
+- Preserve local settings and saved filter format; add summary and column sizing tests.
+
+CI and Windows visual verification pending. Synthetic data only.
+
 ## 0.1.4 – native worklist prototype (unreleased)
 
 - Add compact collapsible sidebar with user-named filter groups and favorites.
