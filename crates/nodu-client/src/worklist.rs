@@ -239,6 +239,72 @@ impl ColumnLayout {
         else if from > to { self.order[to..=from].rotate_right(1); }
     }
 }
+#[derive(Clone, Copy, Debug)]
+enum ColumnGesture {
+    Resize { width: f32 },
+    Reorder,
+}
+
+// A gesture is evaluated against its initial geometry, not the previous preview.
+// This prevents cumulative resize errors and column order oscillation.
+#[derive(Clone, Debug)]
+struct ColumnDrag {
+    source: usize,
+    gesture: ColumnGesture,
+    origin_x: f32,
+    last_x: f32,
+    original: ColumnLayout,
+    centers: Vec<(usize, f32)>,
+}
+impl ColumnDrag {
+    fn preview(&self, x: f32) -> ColumnLayout {
+        let mut layout = self.original.clone();
+        let delta = x - self.origin_x;
+        match self.gesture {
+            ColumnGesture::Resize { width } => {
+                if delta != 0.0 {
+                    layout.widths[self.source] = Some((width + delta)
+                        .clamp(MIN_COLUMN_WIDTHS[self.source + 1], 900.0));
+                }
+            }
+            ColumnGesture::Reorder => {
+                if let Some((_, start_center)) = self.centers.iter().find(|(id, _)| *id == self.source) {
+                    let center = start_center + delta;
+                    let target = if delta > 0.0 {
+                        self.centers.iter().rev().find(|(_, cx)| *cx <= center)
+                    } else {
+                        self.centers.iter().find(|(_, cx)| *cx >= center)
+                    };
+                    if let Some((id, _)) = target {
+                        layout.move_column(self.source, *id);
+                    }
+                }
+            }
+        }
+        layout
+    }
+    fn cursor(&self) -> egui::CursorIcon {
+        match self.gesture {
+            ColumnGesture::Resize { .. } => egui::CursorIcon::ResizeHorizontal,
+            ColumnGesture::Reorder => egui::CursorIcon::Grabbing,
+        }
+    }
+}
+
+fn table_colors(dark: bool) -> (egui::Color32, egui::Color32) {
+    if dark {
+        (egui::Color32::from_rgb(43, 43, 46), egui::Color32::from_rgb(58, 61, 66))
+    } else {
+        (egui::Color32::from_rgb(226, 232, 240), egui::Color32::from_rgb(176, 187, 200))
+    }
+}
+
+fn table_divider(ui: &egui::Ui, cell: egui::Rect, color: egui::Color32) {
+    let x = cell.right() - 0.5;
+    ui.painter().line_segment([egui::pos2(x, cell.top()), egui::pos2(x, cell.bottom())],
+        egui::Stroke::new(1.0, color));
+}
+
 fn column_widths(layout: &ColumnLayout, available: f32, spacing: f32) -> [f32; 12] {
     let base: [f32; 12] = std::array::from_fn(|i| {
         if i == 0 { MIN_COLUMN_WIDTHS[0] } else { layout.widths[i-1].unwrap_or(MIN_COLUMN_WIDTHS[i]) }
@@ -278,6 +344,7 @@ pub struct Worklist {
     draft: Filter, applied: Filter, active: Option<(usize,usize)>, demo: bool,
     rows: Vec<Study>, selected: BTreeSet<String>, sort: usize, ascending: bool,
     collapsed: bool, criteria_open: bool, dialog: Option<SaveDialog>,
+    column_drag: Option<ColumnDrag>,
 }
 impl Worklist {
     pub fn new(path: Option<PathBuf>) -> Self {
@@ -289,7 +356,7 @@ impl Worklist {
         let active = library.groups.iter().enumerate().find_map(|(i,g)| (!g.filters.is_empty()).then_some((i,0)));
         let draft = active.map(|(i,j)|library.groups[i].filters[j].clone()).unwrap_or_default();
         Self { library,path,load_error,notice,applied:draft.clone(),draft,active,demo:false,rows:demo_studies(),
-            selected:BTreeSet::new(),sort:4,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None }
+            selected:BTreeSet::new(),sort:4,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None }
     }
     pub fn preferences(&self) -> (Option<bool>, Option<Language>) { (self.library.dark,self.library.language) }
     pub fn set_preferences(&mut self, dark: bool, language: Language) {
@@ -458,10 +525,29 @@ impl Worklist {
             });
         });
         let height = (ui.available_height() - 12.0).max(55.0);
+        // Render the live preview from the gesture baseline before building either header or body.
+        // Persist only after the mouse is released, or when resetting the layout.
+        let (pointer_down, pointer, press_origin, cancel) = ui.input(|input| (
+            input.pointer.primary_down(), input.pointer.interact_pos(), input.pointer.press_origin(),
+            input.key_pressed(egui::Key::Escape)));
         let mut layout = self.library.columns.clone();
+        let mut finish_layout = false;
+        if let Some(mut drag) = self.column_drag.take() {
+            if !cancel {
+                if let Some(pos) = pointer { drag.last_x = pos.x; }
+                layout = drag.preview(drag.last_x);
+                if pointer_down {
+                    ui.ctx().set_cursor_icon(drag.cursor());
+                    self.column_drag = Some(drag);
+                } else {
+                    finish_layout = true;
+                }
+            }
+        }
         let order = layout.order;
-        let mut drop_source = None;
-        let mut header_rects = Vec::new();
+        let active_column = self.column_drag.as_ref().map(|drag| drag.source);
+        let mut started = None;
+        let mut header_centers = Vec::new();
         let mut reset_layout = false;
         egui::Frame::group(ui.style()).show(ui, |ui| {
             let available = (ui.available_width() - TABLE_GUTTER).max(0.0);
@@ -471,6 +557,9 @@ impl Worklist {
             let row_height = study_row_height(ui.text_style_height(&egui::TextStyle::Body),
                 ui.text_style_height(&egui::TextStyle::Small));
             let mut render_table = |ui: &mut egui::Ui| {
+                    let (header_fill, divider) = table_colors(ui.visuals().dark_mode);
+                    let header_painter = ui.painter().clone();
+                    let interaction_id = ui.scope_id().with("worklist_columns");
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                         .auto_shrink([false, false]).min_scrolled_height(0.0)
@@ -481,6 +570,13 @@ impl Worklist {
                     }
                     builder.header(29.0, |mut header| {
                         header.col(|ui| {
+                            let cell = ui.max_rect();
+                            // Paint one continuous, square-corner band before any header text.
+                            // The parent painter spans the inter-cell spacing as well.
+                            let band = egui::Rect::from_min_max(cell.min,
+                                egui::pos2(cell.left() + table_extent(&widths, spacing), cell.bottom()));
+                            header_painter.rect_filled(band, 0.0, header_fill);
+                            table_divider(ui, cell, divider);
                             let mut all = !rows.is_empty() && rows.iter().all(|s| self.selected.contains(&s.id));
                             if ui.checkbox(&mut all, "").on_hover_text(l.text("Alle auswählen", "Select all")).changed() {
                                 for s in &rows {
@@ -492,42 +588,41 @@ impl Worklist {
                             let title = headers[i];
                             header.col(|ui| {
                                 let cell = ui.max_rect();
-                                header_rects.push((i, cell.intersect(ui.clip_rect())));
+                                header_centers.push((i, cell.center().x));
                                 let label = format!("{title}{}", if self.sort == i { if self.ascending { " ▲" } else { " ▼" } } else { "" });
-                                let response = ui.add(egui::Button::new(egui::RichText::new(&label).strong())
-                                    .sense(egui::Sense::click_and_drag()))
+                                // Flat header: full-cell text centered in both axes; no per-title button background.
+                                let title_rect = cell.shrink2(egui::vec2(6.0, 0.0));
+                                let response = ui.interact(title_rect, interaction_id.with(("title", i)),
+                                    egui::Sense::click_and_drag())
                                     .on_hover_text(format!("{title} · {}", l.text("Klicken: sortieren; Ziehen: verschieben", "Click: sort; drag: reorder")));
+                                ui.painter().with_clip_rect(title_rect).text(cell.center(),
+                                    egui::Align2::CENTER_CENTER, label,
+                                    egui::TextStyle::Button.resolve(ui.style()), ui.visuals().text_color());
                                 if response.clicked() {
                                     if self.sort == i { self.ascending = !self.ascending; } else { self.sort = i; self.ascending = true; }
                                 }
-                                if response.dragged() {
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                if response.drag_started() && active_column.is_none() {
+                                    started = Some((i, ColumnGesture::Reorder));
                                 }
-                                if response.drag_stopped() { drop_source = Some(i); }
                                 response.context_menu(|ui| {
                                     if ui.button(l.text("Spalten zurücksetzen", "Reset columns")).clicked() {
                                         reset_layout = true;
                                     }
                                 });
-                                // The separator acts as a resize handle without changing the normal header appearance.
                                 let grip = egui::Rect::from_min_max(
-                                    egui::pos2(cell.right() - 5.0, cell.top()),
+                                    egui::pos2(cell.right() - 6.0, cell.top()),
                                     egui::pos2(cell.right(), cell.bottom()));
-                                let handle = ui.interact(grip, ui.scope_id().with(("resize_column", i)), egui::Sense::drag());
-                                if handle.hovered() || handle.dragged() {
+                                let handle = ui.interact(grip, interaction_id.with(("resize", i)), egui::Sense::drag());
+                                if handle.hovered() && active_column.is_none() {
                                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                                    let x = if handle.dragged() {
-                                        ui.input(|input| input.pointer.interact_pos()).map_or(grip.center().x, |p| p.x)
-                                    } else { grip.center().x };
-                                    ui.painter().line_segment([egui::pos2(x,cell.top()),egui::pos2(x,cell.bottom())],
-                                        egui::Stroke::new(1.0, icons::ACTION_BLUE));
                                 }
-                                if handle.drag_stopped() {
-                                    if let Some(pos) = ui.input(|input| input.pointer.interact_pos()) {
-                                        layout.widths[i] = Some((widths[i+1] + pos.x - grip.center().x)
-                                            .clamp(MIN_COLUMN_WIDTHS[i+1], 900.0));
-                                    }
+                                if handle.drag_started() && active_column.is_none() {
+                                    started = Some((i, ColumnGesture::Resize { width: widths[i+1] }));
                                 }
+                                let line_color = if active_column == Some(i) || handle.hovered() {
+                                    icons::ACTION_BLUE
+                                } else { divider };
+                                table_divider(ui, cell, line_color);
                             });
                         }
                     }).body(|body| {
@@ -535,13 +630,17 @@ impl Worklist {
                             let s = &rows[row.index()];
                             row.set_selected(self.selected.contains(&s.id));
                             row.col(|ui| {
+                                table_divider(ui, ui.max_rect(), divider);
                                 let mut selected = self.selected.contains(&s.id);
                                 if ui.checkbox(&mut selected, "").changed() {
                                     if selected { self.selected.insert(s.id.clone()); } else { self.selected.remove(&s.id); }
                                 }
                             });
                             for i in order {
-                                row.col(|ui| match i {
+                                row.col(|ui| {
+                                let cell = ui.max_rect();
+                                table_divider(ui, cell, if active_column == Some(i) { icons::ACTION_BLUE } else { divider });
+                                match i {
                                 0 => { ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0;
                                     ui.spacing_mut().interact_size.y = 12.0;
@@ -566,6 +665,7 @@ impl Worklist {
                                 ui.add(egui::Label::new(egui::RichText::new(status).color(color)).truncate()).on_hover_text(status);
                                 }
                                 _ => cell_text(ui, &key(s, i)),
+                                }
                                 });
                             }
                         });
@@ -584,15 +684,26 @@ impl Worklist {
                 render_table(ui);
             }
         });
-        if let Some(source) = drop_source {
-            if let Some(pos) = ui.input(|input| input.pointer.interact_pos()) {
-                if let Some((target, _)) = header_rects.iter().find(|(_, rect)| rect.contains(pos)) {
-                    layout.move_column(source, *target);
+        if let Some((source, gesture)) = started {
+            if let Some(pos) = pointer {
+                if pointer_down {
+                    self.column_drag = Some(ColumnDrag {
+                        source, gesture,
+                        origin_x: press_origin.unwrap_or(pos).x,
+                        last_x: pos.x,
+                        original: layout.clone(),
+                        centers: header_centers,
+                    });
+                    ui.ctx().request_repaint();
                 }
             }
         }
-        if reset_layout { layout = ColumnLayout::default(); }
-        if layout != self.library.columns {
+        if reset_layout {
+            self.column_drag = None;
+            layout = ColumnLayout::default();
+            finish_layout = true;
+        }
+        if finish_layout && layout != self.library.columns {
             let mut library = self.library.clone();
             library.columns = layout.clone();
             if let Err(error) = self.commit(library) {
@@ -740,6 +851,36 @@ mod tests{
         }
         let widths = column_widths(&layout, 600.0, 7.0);
         assert!(needs_horizontal_scroll(&widths, 7.0, 600.0));
+    }
+
+    #[test]
+    fn live_resize_is_relative_to_original_width_and_clamped() {
+        let drag = ColumnDrag {
+            source: 2, gesture: ColumnGesture::Resize { width: 80.0 },
+            origin_x: 100.0, last_x: 100.0,
+            original: ColumnLayout::default(), centers: vec![],
+        };
+        assert_eq!(drag.preview(120.0).widths[2], Some(100.0));
+        assert_eq!(drag.preview(140.0).widths[2], Some(120.0));
+        assert_eq!(drag.preview(100.0).widths[2], None);
+        assert_eq!(drag.preview(0.0).widths[2], Some(MIN_COLUMN_WIDTHS[3]));
+        assert_eq!(drag.preview(2000.0).widths[2], Some(900.0));
+        assert_eq!(drag.original, ColumnLayout::default());
+    }
+
+    #[test]
+    fn live_reorder_crosses_centers_and_can_return_to_original_order() {
+        let drag = ColumnDrag {
+            source: 1, gesture: ColumnGesture::Reorder,
+            origin_x: 150.0, last_x: 150.0,
+            original: ColumnLayout::default(),
+            centers: vec![(0,50.0),(1,150.0),(2,250.0),(3,350.0)],
+        };
+        assert_eq!(&drag.preview(249.0).order[..4], &[0,1,2,3]);
+        assert_eq!(&drag.preview(251.0).order[..4], &[0,2,1,3]);
+        assert_eq!(&drag.preview(351.0).order[..4], &[0,2,3,1]);
+        assert_eq!(&drag.preview(49.0).order[..4], &[1,0,2,3]);
+        assert_eq!(drag.preview(150.0), drag.original);
     }
 
     #[test]

@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.8 flat table header and live column gestures
+
+Regression tests cover baseline-relative resizing, minimum/maximum widths, crossing multiple column centers, reversing the drag, and preserving the original layout during preview. Manual Windows 11 acceptance pending: continuous rectangular gray header across all columns (including checkbox), centered captions, subtle dividers in both themes, no rounded title chips, unchanged patient rows, live resizing and reordering before release, stable sorting after reorder, Escape cancellation, persistence only on release, reset by right-click, Full HD no default horizontal scrollbar, and stable virtualized scrolling. Check 100% and 125% scaling. Dragging outside the visible viewport does not automatically scroll horizontally. CI and visual validation pending; synthetic data only.
+
 ## v0.1.7 personal table layout
 
 New tests cover Full HD default width budgeting at 100% and 125% scale, overflow on narrow work areas, fixed custom widths, stable column moves, invalid layout repair and migration/round-trip of older local libraries. Manual Windows acceptance pending: at 1920×1080 and 100%/125% verify all default columns including Status, no horizontal scrollbar, readable two-line patient cells, unchanged light/dark styling, vertical scrolling with fixed headers, header click sorting after reorder, drag header left/right, resize at its right edge, reset via right-click, reopen with saved layout, and selection following the correct patient. Verify a separate OS user has independent preferences and small monitors permit a smaller window. Central authenticated profile sync and actual clinical data remain out of scope. CI pending.

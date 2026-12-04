@@ -11,3 +11,5 @@ The 0.1.5 UI uses egui_extras pinned to the same 0.37.0 version as eframe. Depen
 Version 0.1.6 adds no new dependencies or network access. The service dots indicate disconnected in this offline prototype; age and sex details are synthetic only. No clinical use.
 
 Version 0.1.7 stores only column order and widths in the existing per-OS-user worklist preferences. No additional dependencies, clinical data or authentication are introduced. Central authenticated profile separation/sync remains unimplemented.
+
+Version 0.1.8 introduces no new dependencies, network access or stored data fields. Live gestures remain in memory until release; final column preferences use the existing atomic local save. No clinical use.
