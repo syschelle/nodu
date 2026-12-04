@@ -2,7 +2,7 @@
 
 Native Rust PACS client and future Kubernetes management service for DeepUnity DICOM Services.
 
-**Status: v0.1.1 development prototype. Not for clinical use.**
+**Status: v0.1.2 development prototype. Not for clinical use.**
 
 The governing requirements are in [NODU_DREHBUCH.md](NODU_DREHBUCH.md) (v1.3).
 
