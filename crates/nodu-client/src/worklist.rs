@@ -55,7 +55,7 @@ struct Filter {
 struct Group { name: String, filters: Vec<Filter> }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
-struct Library { groups: Vec<Group>, dark: Option<bool>, language: Option<Language> }
+struct Library { groups: Vec<Group>, dark: Option<bool>, language: Option<Language>, columns: ColumnLayout }
 
 fn preset(name: &str, criteria: Vec<Criterion>, favorite: bool) -> Filter {
     Filter { name: name.into(), criteria, favorite, ..Filter::default() }
@@ -63,7 +63,7 @@ fn preset(name: &str, criteria: Vec<Criterion>, favorite: bool) -> Filter {
 impl Default for Library {
     fn default() -> Self {
         let c = Criterion::new;
-        Self { dark: None, language: None, groups: vec![
+        Self { dark: None, language: None, columns: ColumnLayout::default(), groups: vec![
             Group { name: "Radiologie".into(), filters: vec![
                 preset("CT heute", vec![c(Field::Modality,"CT"), c(Field::Date,"today"), c(Field::Accession,""), c(Field::Service,""), c(Field::Physician,""), c(Field::Location,"")], false),
                 preset("CR heute", vec![c(Field::Modality,"CR"), c(Field::Date,"today")], false),
@@ -82,7 +82,11 @@ impl Default for Library {
 }
 fn load_library(path: &Path) -> io::Result<Library> {
     match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::other),
+        Ok(bytes) => {
+            let mut library: Library = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+            library.columns.validate();
+            Ok(library)
+        },
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Library::default()),
         Err(e) => Err(e),
     }
@@ -199,15 +203,63 @@ fn filter_summary(f: &Filter, l: Language) -> String {
     result
 }
 
-// Logical points, independent of OS display scaling. Flexible columns share spare width.
-const MIN_COLUMN_WIDTHS: [f32; 12] = [26.0, 190.0, 90.0, 48.0, 96.0, 65.0, 115.0, 130.0, 135.0, 120.0, 120.0, 140.0];
+// Stable logical column identifiers: zero is the pinned checkbox; data columns are 0..11.
+const DEFAULT_ORDER: [usize; 11] = [0,1,2,3,4,5,6,7,8,9,10];
+const MIN_COLUMN_WIDTHS: [f32; 12] = [26.0, 166.0, 92.0, 58.0, 87.0, 76.0, 100.0, 112.0, 108.0, 105.0, 96.0, 122.0];
 const COLUMN_WEIGHTS: [f32; 12] = [0.0, 2.4, 0.6, 0.0, 0.2, 0.0, 0.6, 1.8, 1.5, 1.2, 1.5, 0.7];
+// Leave room for the vertical scrollbar and rounding without creating horizontal overflow.
+const TABLE_GUTTER: f32 = 32.0;
 
-fn column_widths(available: f32, spacing: f32) -> [f32; 12] {
-    let base: f32 = MIN_COLUMN_WIDTHS.iter().sum();
-    let spare = (available - spacing * 11.0 - base).max(0.0);
-    let total: f32 = COLUMN_WEIGHTS.iter().sum();
-    std::array::from_fn(|i| MIN_COLUMN_WIDTHS[i] + spare * COLUMN_WEIGHTS[i] / total)
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct ColumnLayout {
+    order: [usize; 11],
+    widths: [Option<f32>; 11],
+}
+impl Default for ColumnLayout {
+    fn default() -> Self { Self { order: DEFAULT_ORDER, widths: [None; 11] } }
+}
+impl ColumnLayout {
+    fn validate(&mut self) {
+        let mut sorted = self.order;
+        sorted.sort_unstable();
+        if sorted != DEFAULT_ORDER { self.order = DEFAULT_ORDER; }
+        for (i, width) in self.widths.iter_mut().enumerate() {
+            if let Some(value) = width {
+                if value.is_finite() {
+                    *value = value.clamp(MIN_COLUMN_WIDTHS[i + 1], 900.0);
+                } else { *width = None; }
+            }
+        }
+    }
+    fn move_column(&mut self, source: usize, target: usize) {
+        let Some(from) = self.order.iter().position(|&id| id == source) else { return; };
+        let Some(to) = self.order.iter().position(|&id| id == target) else { return; };
+        if from < to { self.order[from..=to].rotate_left(1); }
+        else if from > to { self.order[to..=from].rotate_right(1); }
+    }
+}
+fn column_widths(layout: &ColumnLayout, available: f32, spacing: f32) -> [f32; 12] {
+    let base: [f32; 12] = std::array::from_fn(|i| {
+        if i == 0 { MIN_COLUMN_WIDTHS[0] } else { layout.widths[i-1].unwrap_or(MIN_COLUMN_WIDTHS[i]) }
+    });
+    let spare = (available - spacing * 11.0 - base.iter().sum::<f32>()).max(0.0);
+    let total: f32 = (1..12).filter(|&i| layout.widths[i-1].is_none()).map(|i| COLUMN_WEIGHTS[i]).sum();
+    std::array::from_fn(|i| {
+        if i == 0 || layout.widths[i-1].is_some() || total == 0.0 { base[i] }
+        else { base[i] + spare * COLUMN_WEIGHTS[i] / total }
+    })
+}
+fn table_extent(widths: &[f32;12], spacing: f32) -> f32 {
+    widths.iter().sum::<f32>() + spacing * 11.0
+}
+fn needs_horizontal_scroll(widths: &[f32;12], spacing: f32, available: f32) -> bool {
+    table_extent(widths, spacing) > available + 0.5
+}
+
+// Two text lines plus the interline gap and vertical breathing room.
+fn study_row_height(body_height: f32, detail_height: f32) -> f32 {
+    (body_height + detail_height.max(12.0) + 2.0 + 8.0).ceil().max(40.0)
 }
 
 fn cell_text(ui: &mut egui::Ui, value: &str) {
@@ -406,19 +458,27 @@ impl Worklist {
             });
         });
         let height = (ui.available_height() - 12.0).max(55.0);
-        let available = (ui.available_width() - 20.0).max(0.0);
-        let spacing = ui.spacing().item_spacing.x;
-        let widths = column_widths(available, spacing);
-        let content_width = widths.iter().sum::<f32>() + spacing * 11.0 + 20.0;
+        let mut layout = self.library.columns.clone();
+        let order = layout.order;
+        let mut drop_source = None;
+        let mut header_rects = Vec::new();
+        let mut reset_layout = false;
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            egui::ScrollArea::horizontal().id_salt("study_horizontal").auto_shrink([false, false])
-                .max_height(height).show(ui, |ui| {
-                    ui.set_min_width(content_width - 12.0);
+            let available = (ui.available_width() - TABLE_GUTTER).max(0.0);
+            let spacing = ui.spacing().item_spacing.x;
+            let widths = column_widths(&layout, available, spacing);
+            let overflow = needs_horizontal_scroll(&widths, spacing, available);
+            let row_height = study_row_height(ui.text_style_height(&egui::TextStyle::Body),
+                ui.text_style_height(&egui::TextStyle::Small));
+            let mut render_table = |ui: &mut egui::Ui| {
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                         .auto_shrink([false, false]).min_scrolled_height(0.0)
                         .max_scroll_height((height - 44.0).max(55.0));
-                    for width in widths { builder = builder.column(Column::exact(width).clip(true)); }
+                    builder = builder.column(Column::exact(widths[0]).clip(true));
+                    for i in order {
+                        builder = builder.column(Column::exact(widths[i+1]).clip(true));
+                    }
                     builder.header(29.0, |mut header| {
                         header.col(|ui| {
                             let mut all = !rows.is_empty() && rows.iter().all(|s| self.selected.contains(&s.id));
@@ -428,16 +488,50 @@ impl Worklist {
                                 }
                             }
                         });
-                        for (i, title) in headers.iter().enumerate() {
+                        for i in order {
+                            let title = headers[i];
                             header.col(|ui| {
+                                let cell = ui.max_rect();
+                                header_rects.push((i, cell.intersect(ui.clip_rect())));
                                 let label = format!("{title}{}", if self.sort == i { if self.ascending { " ▲" } else { " ▼" } } else { "" });
-                                if ui.button(egui::RichText::new(&label).strong()).on_hover_text(*title).clicked() {
+                                let response = ui.add(egui::Button::new(egui::RichText::new(&label).strong())
+                                    .sense(egui::Sense::click_and_drag()))
+                                    .on_hover_text(format!("{title} · {}", l.text("Klicken: sortieren; Ziehen: verschieben", "Click: sort; drag: reorder")));
+                                if response.clicked() {
                                     if self.sort == i { self.ascending = !self.ascending; } else { self.sort = i; self.ascending = true; }
+                                }
+                                if response.dragged() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                                }
+                                if response.drag_stopped() { drop_source = Some(i); }
+                                response.context_menu(|ui| {
+                                    if ui.button(l.text("Spalten zurücksetzen", "Reset columns")).clicked() {
+                                        reset_layout = true;
+                                    }
+                                });
+                                // The separator acts as a resize handle without changing the normal header appearance.
+                                let grip = egui::Rect::from_min_max(
+                                    egui::pos2(cell.right() - 5.0, cell.top()),
+                                    egui::pos2(cell.right(), cell.bottom()));
+                                let handle = ui.interact(grip, ui.scope_id().with(("resize_column", i)), egui::Sense::drag());
+                                if handle.hovered() || handle.dragged() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                                    let x = if handle.dragged() {
+                                        ui.input(|input| input.pointer.interact_pos()).map_or(grip.center().x, |p| p.x)
+                                    } else { grip.center().x };
+                                    ui.painter().line_segment([egui::pos2(x,cell.top()),egui::pos2(x,cell.bottom())],
+                                        egui::Stroke::new(1.0, icons::ACTION_BLUE));
+                                }
+                                if handle.drag_stopped() {
+                                    if let Some(pos) = ui.input(|input| input.pointer.interact_pos()) {
+                                        layout.widths[i] = Some((widths[i+1] + pos.x - grip.center().x)
+                                            .clamp(MIN_COLUMN_WIDTHS[i+1], 900.0));
+                                    }
                                 }
                             });
                         }
                     }).body(|body| {
-                        body.rows(32.0, rows.len(), |mut row| {
+                        body.rows(row_height, rows.len(), |mut row| {
                             let s = &rows[row.index()];
                             row.set_selected(self.selected.contains(&s.id));
                             row.col(|ui| {
@@ -446,9 +540,11 @@ impl Worklist {
                                     if selected { self.selected.insert(s.id.clone()); } else { self.selected.remove(&s.id); }
                                 }
                             });
-                            row.col(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
+                            for i in order {
+                                row.col(|ui| match i {
+                                0 => { ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.spacing_mut().interact_size.y = 12.0;
                                     ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate()).on_hover_text(&s.patient);
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 4.0;
@@ -460,25 +556,51 @@ impl Worklist {
                                         ui.add(egui::Label::new(egui::RichText::new(format!("*{birth} · {age}")).small()).truncate());
                                         icons::sex_symbol(ui, s.sex, l);
                                     });
-                                });
-                            });
-                            for i in 1..10 { row.col(|ui| cell_text(ui, &key(s, i))); }
-                            row.col(|ui| {
+                                }); }
+                                10 => {
                                 let (status, color) = match s.status {
                                     0 => (l.text("✓ Befundet", "✓ Reported"), if ui.visuals().dark_mode { egui::Color32::from_rgb(73,190,115) } else { egui::Color32::from_rgb(15,100,50) }),
                                     1 => (l.text("◯ In Bearbeitung", "◯ In progress"), ui.visuals().hyperlink_color),
                                     _ => (l.text("◷ Ausstehend", "◷ Pending"), if ui.visuals().dark_mode { egui::Color32::from_rgb(185,190,198) } else { egui::Color32::from_rgb(64,72,84) }),
                                 };
                                 ui.add(egui::Label::new(egui::RichText::new(status).color(color)).truncate()).on_hover_text(status);
-                            });
+                                }
+                                _ => cell_text(ui, &key(s, i)),
+                                });
+                            }
                         });
                     });
                     if rows.is_empty() {
                         ui.label(l.text("Keine passenden Demo-Studien", "No matching demo studies"));
                     }
-                });
+            };
+            if overflow {
+                egui::ScrollArea::horizontal().id_salt("study_horizontal").auto_shrink([false, false])
+                    .max_height(height).show(ui, |ui| {
+                        ui.set_min_width(table_extent(&widths, spacing) + TABLE_GUTTER);
+                        render_table(ui);
+                    });
+            } else {
+                render_table(ui);
+            }
         });
-
+        if let Some(source) = drop_source {
+            if let Some(pos) = ui.input(|input| input.pointer.interact_pos()) {
+                if let Some((target, _)) = header_rects.iter().find(|(_, rect)| rect.contains(pos)) {
+                    layout.move_column(source, *target);
+                }
+            }
+        }
+        if reset_layout { layout = ColumnLayout::default(); }
+        if layout != self.library.columns {
+            let mut library = self.library.clone();
+            library.columns = layout.clone();
+            if let Err(error) = self.commit(library) {
+                self.library.columns = layout;
+                self.notice = error;
+            }
+            ui.ctx().request_repaint();
+        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, l: Language) {
@@ -592,12 +714,56 @@ mod tests{
 
     #[test]
     fn widths_distribute_space_without_squeezing_columns() {
-        let small = column_widths(600.0, 7.0);
+        let layout = ColumnLayout::default();
+        let small = column_widths(&layout, 600.0, 7.0);
         assert_eq!(small, MIN_COLUMN_WIDTHS);
-        let large = column_widths(1900.0, 7.0);
+        let large = column_widths(&layout, 1900.0, 7.0);
         assert!((large.iter().sum::<f32>() + 77.0 - 1900.0).abs() < 0.1);
         assert!(large[1] > small[1]);
         assert_eq!(large[0], small[0]);
+    }
+
+    #[test]
+    fn patient_row_height_reserves_both_lines() {
+        assert_eq!(study_row_height(14.0, 12.0), 40.0);
+        assert!(study_row_height(20.0, 16.0) >= 46.0);
+        assert!(study_row_height(14.0, 8.0) >= 36.0);
+    }
+
+    #[test]
+    fn full_hd_default_fits_without_horizontal_scroll() {
+        let layout = ColumnLayout::default();
+        for screen_width in [1920.0, 1536.0] {
+            let available = screen_width - 210.0 - 40.0 - TABLE_GUTTER;
+            let widths = column_widths(&layout, available, 7.0);
+            assert!(!needs_horizontal_scroll(&widths, 7.0, available));
+        }
+        let widths = column_widths(&layout, 600.0, 7.0);
+        assert!(needs_horizontal_scroll(&widths, 7.0, 600.0));
+    }
+
+    #[test]
+    fn column_order_width_and_migration() {
+        let mut layout = ColumnLayout::default();
+        layout.move_column(0, 3);
+        assert_eq!(&layout.order[..4], &[1,2,3,0]);
+        layout.move_column(0, 1);
+        assert_eq!(layout.order, DEFAULT_ORDER);
+        layout.widths[2] = Some(120.0);
+        assert_eq!(column_widths(&layout, 1600.0, 7.0)[3], 120.0);
+        let mut invalid = layout.clone();
+        invalid.order[0] = 999;
+        invalid.widths[2] = Some(1.0);
+        invalid.validate();
+        assert_eq!(invalid.order, DEFAULT_ORDER);
+        assert_eq!(invalid.widths[2], Some(MIN_COLUMN_WIDTHS[3]));
+        let old: Library = serde_json::from_str(r#"{"groups":[],"dark":true}"#).unwrap();
+        assert_eq!(old.columns, ColumnLayout::default());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("worklists.json");
+        let library = Library { columns: layout.clone(), ..Library::default() };
+        save_library(&path, &library).unwrap();
+        assert_eq!(load_library(&path).unwrap().columns, layout);
     }
 
     #[test]
