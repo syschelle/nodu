@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 – theme background fix (unreleased)
+
+- Paint the complete desktop content area using the active egui theme.
+- Restore normal panel margins and request repaint on theme changes.
+- Preserve the existing endpoint and settings behavior.
+
+Windows visual retest and CI pending.
+
 ## 0.1.1 – native client prototype (unreleased)
 
 - Add native egui/wgpu desktop client and version display.
