@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.7 – personal worklist columns (unreleased)
+
+- Request a 1920×1080 normal window and start maximized, respecting the OS work area.
+- Keep the existing native virtualized table, colors, buttons, and row stripes.
+- Fit default columns to available Full HD width and create horizontal scrolling only on overflow.
+- Drag headers to reorder data columns; resize from the right edge; reset via header context menu.
+- Store column order and widths per OS user with backwards-compatible defaults.
+- Prevent clipping the small birth date, age, and sex icon line.
+- Add sizing, reorder, migration and persistence tests.
+
+CI and Windows visual validation pending. Synthetic data only.
+
 ## 0.1.6 – compact toolbar and patient details (unreleased)
 
 - Remove redundant PACS subtitle and align compact controls to the right.

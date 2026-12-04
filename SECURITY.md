@@ -9,3 +9,5 @@ Before clinical use: authenticated and authorized connections, verified TLS, sec
 The 0.1.5 UI uses egui_extras pinned to the same 0.37.0 version as eframe. Dependency review and lockfile validation remain required before production. No change to network access or stored data format.
 
 Version 0.1.6 adds no new dependencies or network access. The service dots indicate disconnected in this offline prototype; age and sex details are synthetic only. No clinical use.
+
+Version 0.1.7 stores only column order and widths in the existing per-OS-user worklist preferences. No additional dependencies, clinical data or authentication are introduced. Central authenticated profile separation/sync remains unimplemented.
