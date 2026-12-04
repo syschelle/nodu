@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.6 – compact toolbar and patient details (unreleased)
+
+- Remove redundant PACS subtitle and align compact controls to the right.
+- Draw settings gear, favorite star, connection dots and sex icons without depending on font glyphs.
+- Show a language dropdown and color-only service state indicators with tooltips.
+- Remove active-criteria count prefix; retain applied filter values.
+- Show patient age and small heavy-stroke blue sex symbols without backgrounds.
+- Reserve a padded bottom panel for study counts and refresh controls.
+- Add date/age and summary regression tests.
+
+CI and Windows visual verification pending; synthetic data only.
+
 ## 0.1.5 – responsive worklist and improved contrast (unreleased)
 
 - Stronger light-mode text, borders, row stripes and blue action accents; larger logical font sizes in both themes.
