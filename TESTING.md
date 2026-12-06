@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.13 continuous column grid and proportional symbols
+
+Tests cover continuous viewport-clipped separator segments, off-screen boundaries, symbol ring centers, attachment geometry and alpha-mask transparency. Manual Windows acceptance pending: compare all three watermarks with the approved reference at 100% and 125% DPI, both themes, selected/striped rows, and minimum patient width. Check rounded arms without bright overlapping junctions, low contrast behind text and unchanged tooltip. Verify continuous dividers from the header to the bottom of the visible table, including empty space and row gaps, no trailing column artifact, scrolling in both axes, live resize/reorder and saved layouts. CI and CodeQL pending; synthetic data only.
+
 ## v0.1.12 table edge and neutral terminology
 
 Regression coverage checks that gapless cells retain the original table extent and horizontal overflow behavior after reordering. Manual Windows acceptance pending: inspect the final column with striped and selected rows, short and long lists, horizontal scrolling to both ends, narrow and Full HD windows, live resize/reorder, both themes, and 100%/125% DPI. Ensure no trailing stripe slivers or duplicate divider, and that off-screen columns remain accessible. Compare the three watermark silhouettes against the reference: male arrow, female cross, diverse right arrow and upper-left transverse bar; neutral gray, no badge, behind text. Verify the localized tooltip and disconnected DICOM indicator. Review all current tracked text for vendor-specific references; historical tags/releases are unchanged. CI and CodeQL pending.
