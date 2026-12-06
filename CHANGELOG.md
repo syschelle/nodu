@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.10 – remembered window placement and patient watermarks (unreleased)
+
+- Group settings into Monitor & Window and Server configuration.
+- Remember last monitor and normal window geometry locally; configure startup monitor and normal/maximized/borderless fullscreen/last window mode.
+- Default to a normal window; keep leftmost Full HD fallback and avoid changes to display mode.
+- Replace small blue sex symbols with softened, low-contrast gray watermarks behind patient text in both themes; retain explicit tooltip.
+- Preserve server settings and worklist data, add regression tests.
+
+CI and Windows multi-monitor visual validation pending.
+
 ## 0.1.9 – Full HD startup monitor selection (unreleased)
 
 - Prefer the leftmost connected monitor with an active physical resolution of exactly 1920×1080.
