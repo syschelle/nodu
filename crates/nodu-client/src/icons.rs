@@ -55,56 +55,129 @@ pub fn favorite_star(ui: &mut Ui) {
     ui.painter().add(Shape::closed_line(vertices, Stroke::new(1.7,color)));
 }
 
-// Rounded endpoints are drawn explicitly so the shapes do not depend on font glyphs.
-fn rounded_line(painter: &egui::Painter, rect: Rect, a: (f32,f32), b: (f32,f32), stroke: Stroke) {
-    let a = point(rect,a.0,a.1);
-    let b = point(rect,b.0,b.1);
-    painter.line_segment([a,b],stroke);
-    painter.circle_filled(a,stroke.width * 0.5,stroke.color);
-    painter.circle_filled(b,stroke.width * 0.5,stroke.color);
+// Each icon is rasterized once as a union of rounded strokes. A single alpha mask
+// prevents bright dots at overlapping endpoints, unlike layered translucent shapes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SexSymbol { Male, Female, Diverse, Unknown }
+
+impl SexSymbol {
+    fn from_code(sex: &str) -> Self {
+        match sex {
+            "m" | "M" => Self::Male,
+            "w" | "f" | "F" => Self::Female,
+            "d" | "D" => Self::Diverse,
+            _ => Self::Unknown,
+        }
+    }
+    fn texture_name(self) -> &'static str {
+        match self {
+            Self::Male => "nodu_sex_male_v2",
+            Self::Female => "nodu_sex_female_v2",
+            Self::Diverse => "nodu_sex_diverse_v2",
+            Self::Unknown => "nodu_sex_unknown_v2",
+        }
+    }
+    // Normalized 32-point drawing canvas. Smaller rings and longer attachments,
+    // with an upper-left transverse bar for the diverse reference silhouette.
+    fn geometry(self) -> ((f32, f32, f32), &'static [Segment]) {
+        match self {
+            Self::Male => ((10.0, 22.0, 6.0), &[
+                ((14.24,17.76),(27.5,4.5)),
+                ((18.5,4.5),(27.5,4.5)),
+                ((27.5,4.5),(27.5,13.5)),
+            ]),
+            Self::Female => ((16.0,8.5,6.0), &[
+                ((16.0,14.5),(16.0,29.0)),
+                ((9.5,23.5),(22.5,23.5)),
+            ]),
+            Self::Diverse => ((16.0,15.5,5.5), &[
+                ((19.89,11.61),(28.0,3.5)),
+                ((20.0,3.5),(28.0,3.5)),
+                ((28.0,3.5),(28.0,11.5)),
+                ((12.11,11.61),(4.5,4.0)),
+                ((1.8,6.7),(7.2,1.3)),
+                ((16.0,21.0),(16.0,30.0)),
+                ((10.0,26.0),(22.0,26.0)),
+            ]),
+            Self::Unknown => ((16.0,16.0,6.0), &[]),
+        }
+    }
+}
+
+type Segment = ((f32, f32), (f32, f32));
+
+fn segment_distance(p: egui::Vec2, segment: Segment) -> f32 {
+    let (a,b) = segment;
+    let a = egui::vec2(a.0,a.1);
+    let b = egui::vec2(b.0,b.1);
+    let d = b-a;
+    let t = ((p-a).dot(d) / d.length_sq()).clamp(0.0,1.0);
+    (p-(a+d*t)).length()
+}
+
+fn symbol_distance(symbol: SexSymbol, p: egui::Vec2) -> f32 {
+    let ((x,y,r), segments) = symbol.geometry();
+    let ring = ((p-egui::vec2(x,y)).length()-r).abs();
+    segments.iter().fold(ring, |distance, &segment| distance.min(segment_distance(p,segment)))
+}
+
+const MASK_SIZE: usize = 96;
+fn symbol_mask(symbol: SexSymbol) -> egui::ColorImage {
+    let mut rgba = Vec::with_capacity(MASK_SIZE * MASK_SIZE * 4);
+    for y in 0..MASK_SIZE {
+        for x in 0..MASK_SIZE {
+            let p = egui::vec2((x as f32+0.5)*32.0/MASK_SIZE as f32,
+                (y as f32+0.5)*32.0/MASK_SIZE as f32);
+            // Rounded stroke union, gently antialiased edge. One opacity per pixel.
+            let alpha = ((1.75-symbol_distance(symbol,p))/0.75).clamp(0.0,1.0);
+            rgba.extend_from_slice(&[255,255,255,(alpha*255.0).round() as u8]);
+        }
+    }
+    egui::ColorImage::from_rgba_unmultiplied([MASK_SIZE,MASK_SIZE],&rgba)
+}
+
+fn symbol_texture(ctx: &egui::Context, symbol: SexSymbol) -> egui::TextureHandle {
+    let id = egui::Id::unique(symbol.texture_name());
+    if let Some(texture) = ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let texture = ctx.load_texture(symbol.texture_name(),symbol_mask(symbol),egui::TextureOptions::LINEAR);
+    ctx.data_mut(|data| data.insert_temp(id,texture.clone()));
+    texture
 }
 
 pub fn sex_watermark(ui: &Ui, cell: Rect, sex: &str) {
-    // Draw the three reference silhouettes before text, in neutral translucent gray.
-    // No badge, background fill or extra column space.
-    let size = (cell.height() - 8.0).min(cell.width() - 8.0).clamp(0.0, 32.0);
+    let size = (cell.height() - 8.0).min(cell.width() - 8.0).clamp(0.0,32.0);
     if size < 12.0 { return; }
-    let rect = Rect::from_center_size(Pos2::new(cell.right() - size * 0.65, cell.center().y), Vec2::splat(size));
+    let rect = Rect::from_center_size(Pos2::new(cell.right() - size*0.65,cell.center().y),Vec2::splat(size));
     let gray = if ui.visuals().dark_mode { 210 } else { 35 };
-    let painter = ui.painter().with_clip_rect(cell);
-    let stroke = Stroke::new(size * 0.09, Color32::from_rgba_unmultiplied(gray,gray,gray,52));
-    let ring = |x,y,r| painter.circle_stroke(point(rect,x,y),size*r/16.0,stroke);
-    let line = |a,b| rounded_line(&painter,rect,a,b,stroke);
-    match sex {
-        "m" | "M" => {
-            ring(6.2,9.8,4.0);
-            line((9.05,6.95),(13.8,2.2));
-            line((10.3,2.2),(13.8,2.2));
-            line((13.8,2.2),(13.8,5.7));
-        }
-        "w" | "f" | "F" => {
-            ring(8.0,5.5,4.0);
-            line((8.0,9.5),(8.0,14.4));
-            line((5.5,12.0),(10.5,12.0));
-        }
-        "d" | "D" => {
-            ring(8.0,8.0,3.8);
-            line((10.7,5.3),(14.0,2.0));
-            line((10.8,2.0),(14.0,2.0));
-            line((14.0,2.0),(14.0,5.2));
-            // The upper-left diagonal ends in a transverse bar, not a second arrow.
-            line((5.3,5.3),(2.8,2.8));
-            line((1.5,4.1),(4.1,1.5));
-            line((8.0,11.8),(8.0,15.0));
-            line((5.7,13.4),(10.3,13.4));
-        }
-        _ => { ring(8.0,8.0,3.8); }
-    }
+    let tint = Color32::from_rgba_unmultiplied(gray,gray,gray,60);
+    let texture = symbol_texture(ui.ctx(),SexSymbol::from_code(sex));
+    ui.painter().with_clip_rect(cell).image(texture.id(),rect,
+        Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),tint);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sex_masks_have_clear_ring_centers_and_long_attachments() {
+        for symbol in [SexSymbol::Male,SexSymbol::Female,SexSymbol::Diverse] {
+            let ((x,y,r),_) = symbol.geometry();
+            assert!(r <= 6.0);
+            assert!(symbol_distance(symbol,egui::vec2(x,y)) > 1.75);
+            assert!(symbol_distance(symbol,egui::vec2(x+r,y)) < 0.01);
+            let image = symbol_mask(symbol);
+            assert_eq!(image.size,[MASK_SIZE,MASK_SIZE]);
+            assert_eq!(image.pixels[0].a(),0);
+            assert!(image.pixels.iter().any(|pixel| pixel.a()==255));
+        }
+        assert!(symbol_distance(SexSymbol::Male,egui::vec2(23.0,9.0)) < 0.01);
+        assert!(symbol_distance(SexSymbol::Female,egui::vec2(16.0,28.0)) < 0.01);
+        assert!(symbol_distance(SexSymbol::Diverse,egui::vec2(25.0,3.5)) < 0.01);
+        assert!(symbol_distance(SexSymbol::Diverse,egui::vec2(3.0,5.5)) < 0.01);
+    }
+
     #[test]
     fn connection_palette_distinguishes_states() {
         assert_ne!(connection_color(false,false), connection_color(false,true));

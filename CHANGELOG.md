@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.13 – continuous column grid and proportional patient symbols (unreleased)
+
+- Draw one continuous divider per internal column boundary, clipped to the visible table viewport.
+- Keep horizontal and vertical scrolling, live column gestures and saved widths.
+- Use cached antialiased single-opacity masks with smaller rings and longer arrow/cross arms for patient watermarks.
+- Avoid overlapping translucent strokes and preserve neutral gray styling in both themes.
+- Add geometry and mask regression tests.
+
+CI and Windows visual validation pending. Synthetic data only.
+
 ## 0.1.12 – table edge cleanup and neutral DICOM terminology (unreleased)
 
 - Remove trailing row-background overhang and redundant final divider while retaining horizontal scrolling and personal column widths.

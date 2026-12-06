@@ -297,10 +297,28 @@ fn table_colors(dark: bool) -> (egui::Color32, egui::Color32) {
     }
 }
 
-fn table_divider(ui: &egui::Ui, cell: egui::Rect, color: egui::Color32) {
-    let x = cell.right() - 0.5;
-    ui.painter().line_segment([egui::pos2(x, cell.top()), egui::pos2(x, cell.bottom())],
-        egui::Stroke::new(1.0, color));
+// A single segment spans header, row gaps, visible rows and the empty viewport below.
+fn grid_segment(boundary: f32, top: f32, viewport: egui::Rect) -> Option<[egui::Pos2; 2]> {
+    let x = boundary - 0.5;
+    if x < viewport.left() || x > viewport.right() || viewport.bottom() <= top {
+        return None;
+    }
+    Some([egui::pos2(x, top), egui::pos2(x, viewport.bottom())])
+}
+
+fn paint_column_grid(painter: &egui::Painter, top: f32, body: egui::Rect,
+    edges: &[(f32, egui::Color32)]) {
+    // Keep the grid out of the scrollbar, footer and neighboring panels, including
+    // when the outer horizontal ScrollArea translates the entire table.
+    let viewport = egui::Rect::from_min_max(egui::pos2(body.left(), top), body.max)
+        .intersect(painter.clip_rect());
+    if !viewport.is_positive() { return; }
+    let painter = painter.with_clip_rect(viewport);
+    for &(boundary, color) in edges {
+        if let Some(points) = grid_segment(boundary, viewport.top(), viewport) {
+            painter.line_segment(points, egui::Stroke::new(1.0, color));
+        }
+    }
 }
 
 fn column_widths(layout: &ColumnLayout, available: f32, spacing: f32) -> [f32; 12] {
@@ -600,6 +618,8 @@ impl Worklist {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     let (header_fill, divider) = table_colors(ui.visuals().dark_mode);
                     let header_painter = ui.painter().clone();
+                    let mut grid_top = None;
+                    let mut grid_edges = Vec::with_capacity(12);
                     let interaction_id = ui.scope_id().with("worklist_columns");
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
@@ -610,7 +630,7 @@ impl Worklist {
                     for i in order {
                         builder = builder.column(Column::exact(widths[i+1]).clip(true));
                     }
-                    builder.header(29.0, |mut header| {
+                    let body_output = builder.header(29.0, |mut header| {
                         header.col(|ui| {
                             let cell = ui.max_rect();
                             // Paint one continuous, square-corner band before any header text.
@@ -618,7 +638,8 @@ impl Worklist {
                             let band = egui::Rect::from_min_max(cell.min,
                                 egui::pos2(cell.left() + table_extent(&widths, 0.0), cell.bottom()));
                             header_painter.rect_filled(band, 0.0, header_fill);
-                            table_divider(ui, cell, divider);
+                            grid_top = Some(cell.top());
+                            grid_edges.push((cell.right(), divider));
                             let mut all = !rows.is_empty() && rows.iter().all(|s| self.selected.contains(&s.id));
                             if ui.checkbox(&mut all, "").on_hover_text(l.text("Alle auswählen", "Select all")).changed() {
                                 for s in &rows {
@@ -665,7 +686,7 @@ impl Worklist {
                                     icons::ACTION_BLUE
                                 } else { divider };
                                 if i != order[10] || active_column == Some(i) || handle.hovered() {
-                                    table_divider(ui, cell, line_color);
+                                    grid_edges.push((cell.right(), line_color));
                                 }
                             });
                         }
@@ -674,7 +695,6 @@ impl Worklist {
                             let s = &rows[row.index()];
                             row.set_selected(self.selected.contains(&s.id));
                             row.col(|ui| {
-                                table_divider(ui, ui.max_rect(), divider);
                                 let mut selected = self.selected.contains(&s.id);
                                 if ui.checkbox(&mut selected, "").changed() {
                                     if selected { self.selected.insert(s.id.clone()); } else { self.selected.remove(&s.id); }
@@ -683,9 +703,6 @@ impl Worklist {
                             for i in order {
                                 row.col(|ui| {
                                 let cell = ui.max_rect();
-                                if i != order[10] || active_column == Some(i) {
-                                    table_divider(ui, cell, if active_column == Some(i) { icons::ACTION_BLUE } else { divider });
-                                }
                                 // Internal text inset replaces the old gap between data cells.
                                 ui.add_space(spacing * 0.5);
                                 ui.spacing_mut().item_spacing.x = spacing;
@@ -726,6 +743,11 @@ impl Worklist {
                             }
                         });
                     });
+                    // The native table returns the visible body rectangle, not its scrolled
+                    // content height. Draw each boundary just once above all cell backgrounds.
+                    if let Some(top) = grid_top {
+                        paint_column_grid(&header_painter, top, body_output.inner_rect, &grid_edges);
+                    }
                     if rows.is_empty() {
                         ui.label(l.text("Keine passenden Demo-Studien", "No matching demo studies"));
                     }
@@ -888,6 +910,16 @@ mod tests{
         assert!((large.iter().sum::<f32>() + 77.0 - 1900.0).abs() < 0.1);
         assert!(large[1] > small[1]);
         assert_eq!(large[0], small[0]);
+    }
+
+    #[test]
+    fn grid_segments_are_continuous_and_exclude_offscreen_boundaries() {
+        let viewport = egui::Rect::from_min_max(egui::pos2(10.0, 20.0), egui::pos2(600.0, 800.0));
+        assert_eq!(grid_segment(200.0, 20.0, viewport),
+            Some([egui::pos2(199.5, 20.0), egui::pos2(199.5, 800.0)]));
+        assert_eq!(grid_segment(-30.0, 20.0, viewport), None);
+        assert_eq!(grid_segment(700.0, 20.0, viewport), None);
+        assert_eq!(grid_segment(200.0, 800.0, viewport), None);
     }
 
     #[test]
