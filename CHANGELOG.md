@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.11 – full-width table and bracketed result counts (unreleased)
+
+- Replace the fixed table width reserve with actual native scrollbar allocation.
+- Fill unused width with the rightmost column when weighted columns cannot expand, retaining saved preferences.
+- Shorten German time caption to Zeit, reduce its default minimum, and allocate more space for status.
+- Show bracketed result counts in the worklist title, saved lists, favorites, all studies and demo lists.
+- Share the applied-filter selection logic between the title count and the table; add regression tests.
+
+CI and Windows visual validation pending. Synthetic data only.
+
 ## 0.1.10 – remembered window placement and patient watermarks (unreleased)
 
 - Group settings into Monitor & Window and Server configuration.

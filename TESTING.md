@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.11 full-width worklist and bracketed counts
+
+Regression tests cover native width allocation with and without a reserved scrollbar, narrower time column, filling the rightmost column without changing persisted widths, overflow at small sizes, and consistent counts for applied filters, pending edits, empty results and demo scope. Manual Windows acceptance pending: at Full HD and 100%/125% DPI compare the left and right table insets, check continuous header and row stripes up to the usable edge, verify status labels and Zeit header, resize/reorder including all custom widths, check actual scrolling with many rows, and verify bracketed counts in title/sidebar/favorites/demo lists after search and reset. CI and CodeQL pending; synthetic data only.
+
 ## v0.1.10 window preferences and patient watermark
 
 Tests cover remembered monitor priority, unique-name match after rearrangement, disconnected fallback, primary preference, geometry clamping, round-trip and malformed-file preservation. Manual Windows acceptance pending: independent monitor settings with unconfigured server endpoints, switch monitors and resize, close and reopen, change display topology and scaling, normal/maximized/borderless fullscreen/last mode, Escape fullscreen, cancel/reset/apply, both themes, readable gray watermark behind patient cell with unchanged text and accessible tooltip. Check server settings remain intact. CI, CodeQL and physical monitor validation pending.
