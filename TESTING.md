@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.14 content-sized worklist height
+
+Tests cover zero, one, six and large result sets, inter-row spacing, viewport limits and divider endpoints. Manual Windows acceptance pending: switch among lists with 0, 1, 2, 6 and 12 results; the frame and continuous column dividers must stop at the result rows, with no empty grid below. The empty result message remains visible. Resize the window and widen columns to trigger horizontal scrolling; verify shorter lists still shrink vertically and long lists remain vertically scrollable with a fixed header. Check both themes, 100%/125% DPI and anchored footer. Existing column order, widths, watermark geometry and row heights must remain unchanged. CI and CodeQL pending; synthetic data only.
+
 ## v0.1.13 continuous column grid and proportional symbols
 
 Tests cover continuous viewport-clipped separator segments, off-screen boundaries, symbol ring centers, attachment geometry and alpha-mask transparency. Manual Windows acceptance pending: compare all three watermarks with the approved reference at 100% and 125% DPI, both themes, selected/striped rows, and minimum patient width. Check rounded arms without bright overlapping junctions, low contrast behind text and unchanged tooltip. Verify continuous dividers from the header to the bottom of the visible table, including empty space and row gaps, no trailing column artifact, scrolling in both axes, live resize/reorder and saved layouts. CI and CodeQL pending; synthetic data only.

@@ -23,3 +23,5 @@ Version 0.1.11 changes table sizing and displays counts of the existing syntheti
 Version 0.1.12 adds no dependencies, network access or patient-data persistence. Changes are presentation and terminology only; no interoperability claims or clinical approval are implied.
 
 Version 0.1.13 changes only table presentation and locally generated, cached generic icon masks. No new dependencies, data fields, persistence or network access.
+
+Version 0.1.14 changes worklist presentation only. No new dependencies, storage fields or network access.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.14 – content-sized worklist height (unreleased)
+
+- Size the worklist frame to the actual result rows, limited by available window height.
+- End continuous vertical column dividers at the last visible result row; no unused grid below short lists.
+- Preserve horizontal and vertical scrolling when needed, the fixed header and anchored footer.
+- Add result-height and divider-endpoint regression tests.
+
+CI and Windows visual validation pending. Synthetic data only.
+
 ## 0.1.13 – continuous column grid and proportional patient symbols (unreleased)
 
 - Draw one continuous divider per internal column boundary, clipped to the visible table viewport.

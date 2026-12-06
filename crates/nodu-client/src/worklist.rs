@@ -297,7 +297,7 @@ fn table_colors(dark: bool) -> (egui::Color32, egui::Color32) {
     }
 }
 
-// A single segment spans header, row gaps, visible rows and the empty viewport below.
+// A single segment spans the header and actual visible result rows, including row gaps.
 fn grid_segment(boundary: f32, top: f32, viewport: egui::Rect) -> Option<[egui::Pos2; 2]> {
     let x = boundary - 0.5;
     if x < viewport.left() || x > viewport.right() || viewport.bottom() <= top {
@@ -367,6 +367,27 @@ fn table_extent(widths: &[f32;12], spacing: f32) -> f32 {
 }
 fn needs_horizontal_scroll(widths: &[f32;12], spacing: f32, available: f32) -> bool {
     table_extent(widths, spacing) > available + 0.5
+}
+
+const TABLE_HEADER_HEIGHT: f32 = 29.0;
+
+// egui_extras rows have spacing between rows, but no additional trailing row.
+fn result_body_height(count: usize, row_height: f32, row_spacing: f32) -> f32 {
+    count as f32 * row_height + count.saturating_sub(1) as f32 * row_spacing
+}
+
+fn result_view_height(content_height: f32, available_height: f32) -> f32 {
+    content_height.min(available_height.max(0.0))
+}
+
+fn result_grid_body(body: egui::Rect, header_top: f32, content_height: f32,
+    visible_height: f32) -> egui::Rect {
+    let bottom = if content_height == 0.0 {
+        header_top + TABLE_HEADER_HEIGHT
+    } else {
+        body.top() + result_view_height(content_height, visible_height.min(body.height()))
+    };
+    egui::Rect::from_min_max(body.min, egui::pos2(body.right(), bottom))
 }
 
 // Two text lines plus the interline gap and vertical breathing room.
@@ -605,8 +626,10 @@ impl Worklist {
             // Floating scrollbars allocate zero width; solid ones reserve their actual width.
             let row_height = study_row_height(ui.text_style_height(&egui::TextStyle::Body),
                 ui.text_style_height(&egui::TextStyle::Small));
-            let body_height = (height - 44.0).max(55.0);
-            let vertical_scroll = rows.len() as f32 * (row_height + ui.spacing().item_spacing.y) > body_height;
+            let max_body_height = (height - 44.0).max(55.0);
+            let content_height = result_body_height(rows.len(), row_height, ui.spacing().item_spacing.y);
+            let body_height = result_view_height(content_height, max_body_height);
+            let vertical_scroll = content_height > max_body_height;
             let scrollbar_width = if vertical_scroll { ui.spacing().scroll.allocated_width() } else { 0.0 };
             let available = usable_table_width(ui.available_rect_before_wrap().width(), scrollbar_width);
             let spacing = ui.spacing().item_spacing.x;
@@ -623,14 +646,14 @@ impl Worklist {
                     let interaction_id = ui.scope_id().with("worklist_columns");
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                        .auto_shrink([false, false]).min_scrolled_height(0.0)
+                        .auto_shrink([false, true]).min_scrolled_height(0.0)
                         .vscroll(vertical_scroll)
                         .max_scroll_height(body_height);
                     builder = builder.column(Column::exact(widths[0]).clip(true));
                     for i in order {
                         builder = builder.column(Column::exact(widths[i+1]).clip(true));
                     }
-                    let body_output = builder.header(29.0, |mut header| {
+                    let body_output = builder.header(TABLE_HEADER_HEIGHT, |mut header| {
                         header.col(|ui| {
                             let cell = ui.max_rect();
                             // Paint one continuous, square-corner band before any header text.
@@ -743,17 +766,19 @@ impl Worklist {
                             }
                         });
                     });
-                    // The native table returns the visible body rectangle, not its scrolled
-                    // content height. Draw each boundary just once above all cell backgrounds.
+                    // ScrollAreaOutput.inner_rect may describe the pre-shrink viewport.
+                    // Explicitly cap the divider extent to the actual results, not the window.
                     if let Some(top) = grid_top {
-                        paint_column_grid(&header_painter, top, body_output.inner_rect, &grid_edges);
+                        let body = result_grid_body(body_output.inner_rect, top,
+                            content_height, body_height);
+                        paint_column_grid(&header_painter, top, body, &grid_edges);
                     }
                     if rows.is_empty() {
                         ui.label(l.text("Keine passenden Demo-Studien", "No matching demo studies"));
                     }
             };
             if overflow {
-                egui::ScrollArea::horizontal().id_salt("study_horizontal").auto_shrink([false, false])
+                egui::ScrollArea::horizontal().id_salt("study_horizontal").auto_shrink([false, true])
                     .max_height(height).show(ui, |ui| {
                         ui.set_min_width(table_extent(&widths, 0.0) + scrollbar_width);
                         render_table(ui);
@@ -910,6 +935,30 @@ mod tests{
         assert!((large.iter().sum::<f32>() + 77.0 - 1900.0).abs() < 0.1);
         assert!(large[1] > small[1]);
         assert_eq!(large[0], small[0]);
+    }
+
+    #[test]
+    fn result_height_follows_rows_without_trailing_spacing() {
+        assert_eq!(result_body_height(0, 40.0, 4.0), 0.0);
+        assert_eq!(result_body_height(1, 40.0, 4.0), 40.0);
+        let six = result_body_height(6, 40.0, 4.0);
+        assert_eq!(six, 260.0);
+        assert_eq!(result_view_height(six, 750.0), six);
+        assert_eq!(result_view_height(result_body_height(1000, 40.0, 4.0), 750.0), 750.0);
+        assert_eq!(result_view_height(40.0, -10.0), 0.0);
+    }
+
+    #[test]
+    fn column_grid_ends_at_last_row_or_viewport_limit() {
+        let body = egui::Rect::from_min_max(egui::pos2(10.0, 53.0), egui::pos2(600.0, 800.0));
+        let short = result_grid_body(body, 20.0, 260.0, 260.0);
+        assert_eq!(short.bottom(), 313.0);
+        let long = result_grid_body(body, 20.0, 44000.0, 700.0);
+        assert_eq!(long.bottom(), 753.0);
+        let empty = result_grid_body(body, 20.0, 0.0, 0.0);
+        assert_eq!(empty.bottom(), 49.0);
+        let viewport_limited = result_grid_body(body, 20.0, 44000.0, 900.0);
+        assert_eq!(viewport_limited.bottom(), 800.0);
     }
 
     #[test]
