@@ -13,3 +13,5 @@ Version 0.1.6 adds no new dependencies or network access. The service dots indic
 Version 0.1.7 stores only column order and widths in the existing per-OS-user worklist preferences. No additional dependencies, clinical data or authentication are introduced. Central authenticated profile separation/sync remains unimplemented.
 
 Version 0.1.8 introduces no new dependencies, network access or stored data fields. Live gestures remain in memory until release; final column preferences use the existing atomic local save. No clinical use.
+
+Version 0.1.9 reads monitor geometry locally at startup only. It adds no dependencies, network access, persistent monitor inventory or changes to display mode. The monitor selection is best-effort, not a validated diagnostic-display assignment.
