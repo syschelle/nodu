@@ -205,10 +205,8 @@ fn filter_summary(f: &Filter, l: Language) -> String {
 
 // Stable logical column identifiers: zero is the pinned checkbox; data columns are 0..11.
 const DEFAULT_ORDER: [usize; 11] = [0,1,2,3,4,5,6,7,8,9,10];
-const MIN_COLUMN_WIDTHS: [f32; 12] = [26.0, 166.0, 92.0, 58.0, 87.0, 76.0, 100.0, 112.0, 108.0, 105.0, 96.0, 122.0];
+const MIN_COLUMN_WIDTHS: [f32; 12] = [26.0, 166.0, 92.0, 58.0, 87.0, 60.0, 100.0, 112.0, 108.0, 105.0, 96.0, 138.0];
 const COLUMN_WEIGHTS: [f32; 12] = [0.0, 2.4, 0.6, 0.0, 0.2, 0.0, 0.6, 1.8, 1.5, 1.2, 1.5, 0.7];
-// Leave room for the vertical scrollbar and rounding without creating horizontal overflow.
-const TABLE_GUTTER: f32 = 32.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -311,11 +309,31 @@ fn column_widths(layout: &ColumnLayout, available: f32, spacing: f32) -> [f32; 1
     });
     let spare = (available - spacing * 11.0 - base.iter().sum::<f32>()).max(0.0);
     let total: f32 = (1..12).filter(|&i| layout.widths[i-1].is_none()).map(|i| COLUMN_WEIGHTS[i]).sum();
-    std::array::from_fn(|i| {
-        if i == 0 || layout.widths[i-1].is_some() || total == 0.0 { base[i] }
-        else { base[i] + spare * COLUMN_WEIGHTS[i] / total }
-    })
+    if total > 0.0 {
+        std::array::from_fn(|i| {
+            if i == 0 || layout.widths[i-1].is_some() { base[i] }
+            else { base[i] + spare * COLUMN_WEIGHTS[i] / total }
+        })
+    } else {
+        // Keep the stored widths; if no weighted column is available, the rightmost
+        // displayed column absorbs only the unused space for this render.
+        let mut widths = base;
+        widths[layout.order[10] + 1] += spare;
+        widths
+    }
 }
+fn usable_table_width(width: f32, scrollbar_width: f32) -> f32 {
+    (width - scrollbar_width).max(0.0)
+}
+
+fn counted_label(name: &str, count: usize) -> String {
+    format!("{name} [{count}]")
+}
+
+fn is_demo_study(s: &Study) -> bool {
+    matches!(s.id.as_str(), "TEST-01" | "TEST-04" | "TEST-09")
+}
+
 fn table_extent(widths: &[f32;12], spacing: f32) -> f32 {
     widths.iter().sum::<f32>() + spacing * 11.0
 }
@@ -372,6 +390,12 @@ impl Worklist {
         Ok(())
     }
     fn count(&self,f:&Filter)->usize { self.rows.iter().filter(|r|r.accepts(f)).count() }
+    fn matching_rows(&self) -> impl Iterator<Item = &Study> {
+        self.rows.iter().filter(|r| r.accepts(&self.applied) && (!self.demo || is_demo_study(r)))
+    }
+    fn demo_count(&self) -> usize {
+        self.rows.iter().filter(|r| is_demo_study(r)).count()
+    }
     fn open_filter(&mut self, index:(usize,usize)) {
         self.draft=self.library.groups[index.0].filters[index.1].clone();
         self.active=Some(index); self.demo=false; self.criteria_open=false; self.search();
@@ -392,7 +416,7 @@ impl Worklist {
             if ui.selectable_label(!self.demo && self.active.is_some(),"▤  Worklist").clicked(){
                 if let Some((i,j))=self.library.groups.iter().enumerate().find_map(|(i,g)| (!g.filters.is_empty()).then_some((i,0))){self.open_filter((i,j));}
             }
-            if ui.button(l.text("▱  Alle Studien","▱  All studies")).clicked(){self.blank(false);self.draft.name=l.text("Alle Studien","All studies").into();self.criteria_open=false;self.search();}
+            if ui.button(counted_label(l.text("▱  Alle Studien","▱  All studies"), self.rows.len())).clicked(){self.blank(false);self.draft.name=l.text("Alle Studien","All studies").into();self.criteria_open=false;self.search();}
             if ui.button(l.text("⌕  Neue Suche","⌕  New search")).clicked(){self.blank(false);}
             ui.separator();
             ui.horizontal(|ui|{
@@ -403,7 +427,7 @@ impl Worklist {
             for (i,g) in self.library.groups.iter().enumerate(){
                 egui::CollapsingHeader::new(&g.name).id_salt(("group",i)).default_open(true).show(ui,|ui|{
                     for (j,f) in g.filters.iter().enumerate(){
-                        let text=format!("{}  {}",f.name,self.count(f));
+                        let text=counted_label(&f.name, self.count(f));
                         if ui.selectable_label(self.active==Some((i,j)),text).on_hover_text(&f.name).clicked(){choice=Some((i,j));}
                     }
                     if g.filters.is_empty(){ui.small(l.text("Keine Filter","No filters"));}
@@ -411,14 +435,14 @@ impl Worklist {
             }
             ui.separator();
             ui.strong(l.text("Demolisten","Demo lists"));
-            if ui.selectable_label(self.demo,l.text("Fallbesprechung  3","Case review  3")).clicked(){self.blank(true);}
+            if ui.selectable_label(self.demo,counted_label(l.text("Fallbesprechung","Case review"), self.demo_count())).clicked(){self.blank(true);}
             ui.separator();
             ui.strong(l.text("Favoriten","Favorites"));
             for (i,g) in self.library.groups.iter().enumerate(){
                 for (j,f) in g.filters.iter().enumerate().filter(|(_,f)|f.favorite){
                     ui.horizontal(|ui| {
                         icons::favorite_star(ui);
-                        if ui.selectable_label(self.active==Some((i,j)),format!("{}  {}",f.name,self.count(f))).clicked(){choice=Some((i,j));}
+                        if ui.selectable_label(self.active==Some((i,j)),counted_label(&f.name, self.count(f))).clicked(){choice=Some((i,j));}
                     });
                 }
             }
@@ -491,8 +515,7 @@ impl Worklist {
     }
 
     fn table(&mut self, ui: &mut egui::Ui, l: Language) {
-        let mut rows: Vec<_> = self.rows.iter().filter(|r| r.accepts(&self.applied)
-            && (!self.demo || matches!(r.id.as_str(), "TEST-01" | "TEST-04" | "TEST-09"))).cloned().collect();
+        let mut rows: Vec<_> = self.matching_rows().cloned().collect();
         let key = |s: &Study, col: usize| -> String {
             match col {
                 0 => s.patient.clone(), 1 => s.id.clone(), 2 => s.modality.into(), 3 => s.date.into(),
@@ -505,7 +528,7 @@ impl Worklist {
             if self.ascending { order } else { order.reverse() }
         });
         let headers = [l.text("Patient", "Patient"), l.text("Patienten-ID", "Patient ID"),
-            l.text("Mod.", "Mod."), l.text("Datum", "Date"), l.text("Uhrzeit", "Time"), "Accession",
+            l.text("Mod.", "Mod."), l.text("Datum", "Date"), l.text("Zeit", "Time"), "Accession",
             l.text("Beschreibung", "Description"), l.text("Anf. Stelle", "Requesting service"),
             l.text("Anf. Arzt", "Requesting physician"), l.text("Ort", "Location"), l.text("Status", "Status")];
 
@@ -550,7 +573,10 @@ impl Worklist {
         let mut header_centers = Vec::new();
         let mut reset_layout = false;
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            let available = (ui.available_width() - TABLE_GUTTER).max(0.0);
+            // Match egui_extras 0.37 TableBuilder::available_width exactly.
+            // Floating scrollbars allocate zero width; solid ones reserve their actual width.
+            let scrollbar_width = ui.spacing().scroll.allocated_width();
+            let available = usable_table_width(ui.available_rect_before_wrap().width(), scrollbar_width);
             let spacing = ui.spacing().item_spacing.x;
             let widths = column_widths(&layout, available, spacing);
             let overflow = needs_horizontal_scroll(&widths, spacing, available);
@@ -684,7 +710,7 @@ impl Worklist {
             if overflow {
                 egui::ScrollArea::horizontal().id_salt("study_horizontal").auto_shrink([false, false])
                     .max_height(height).show(ui, |ui| {
-                        ui.set_min_width(table_extent(&widths, spacing) + TABLE_GUTTER);
+                        ui.set_min_width(table_extent(&widths, spacing) + scrollbar_width);
                         render_table(ui);
                     });
             } else {
@@ -727,7 +753,7 @@ impl Worklist {
         egui::CentralPanel::default().show(ui, |ui| {
             let title = if self.demo { l.text("Fallbesprechung", "Case review") }
                 else if self.draft.name.is_empty() { l.text("Neue Suche", "New search") } else { &self.draft.name };
-            ui.heading(format!("Worklist – {title}"));
+            ui.heading(counted_label(&format!("Worklist – {title}"), self.matching_rows().count()));
             self.criteria(ui, l);
             ui.horizontal(|ui| {
                 let buttons = 105.0 + 145.0 + 115.0 + ui.spacing().item_spacing.x * 3.0;
@@ -842,6 +868,51 @@ mod tests{
     }
 
     #[test]
+    fn fills_actual_available_width_with_and_without_scrollbar() {
+        let layout = ColumnLayout::default();
+        for scrollbar in [0.0, 16.0] {
+            let available = usable_table_width(1600.0, scrollbar);
+            let widths = column_widths(&layout, available, 7.0);
+            assert!((table_extent(&widths, 7.0) - available).abs() < 0.1);
+            assert!(!needs_horizontal_scroll(&widths, 7.0, available));
+            assert_eq!(widths[5], 60.0);
+        }
+    }
+
+    #[test]
+    fn fixed_columns_fill_right_edge_without_overwriting_preferences() {
+        let mut layout = ColumnLayout::default();
+        for i in 0..11 { layout.widths[i] = Some(MIN_COLUMN_WIDTHS[i+1]); }
+        layout.move_column(0, 10);
+        let widths = column_widths(&layout, 1700.0, 7.0);
+        assert!((table_extent(&widths, 7.0) - 1700.0).abs() < 0.1);
+        assert!(widths[1] > MIN_COLUMN_WIDTHS[1]);
+        assert_eq!(layout.widths[0], Some(MIN_COLUMN_WIDTHS[1]));
+        let narrow = column_widths(&layout, 600.0, 7.0);
+        assert_eq!(narrow, MIN_COLUMN_WIDTHS);
+        assert!(needs_horizontal_scroll(&narrow, 7.0, 600.0));
+    }
+
+    #[test]
+    fn counts_follow_applied_filters_and_demo_scope() {
+        let mut state = Worklist::new(None);
+        assert_eq!(counted_label("Worklist – CT heute", state.matching_rows().count()), "Worklist – CT heute [6]");
+        let saved = state.library.groups[0].filters[0].clone();
+        assert_eq!(counted_label(&saved.name, state.count(&saved)), "CT heute [6]");
+        state.draft.query = "TEST-04".into();
+        assert_eq!(state.matching_rows().count(), 6);
+        state.search();
+        assert_eq!(state.matching_rows().count(), 1);
+        assert_eq!(state.count(&saved), 6);
+        state.draft.query = "NO-MATCH".into();
+        state.search();
+        assert_eq!(counted_label("CT heute", state.matching_rows().count()), "CT heute [0]");
+        state.blank(true);
+        assert_eq!(state.demo_count(), 3);
+        assert_eq!(state.matching_rows().count(), state.demo_count());
+    }
+
+    #[test]
     fn patient_row_height_reserves_both_lines() {
         assert_eq!(study_row_height(14.0, 12.0), 40.0);
         assert!(study_row_height(20.0, 16.0) >= 46.0);
@@ -852,7 +923,7 @@ mod tests{
     fn full_hd_default_fits_without_horizontal_scroll() {
         let layout = ColumnLayout::default();
         for screen_width in [1920.0, 1536.0] {
-            let available = screen_width - 210.0 - 40.0 - TABLE_GUTTER;
+            let available = usable_table_width(screen_width - 210.0 - 40.0, 16.0);
             let widths = column_widths(&layout, available, 7.0);
             assert!(!needs_horizontal_scroll(&widths, 7.0, available));
         }
