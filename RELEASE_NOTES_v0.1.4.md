@@ -8,4 +8,4 @@ Unsigned development preview; not for clinical use.
 - Near-black dark and light themes, German/English, dedicated server settings window.
 - Windows x64 build without console, SHA-256 checksum and existing tag-triggered release workflow.
 
-CI and Windows UI verification pending. Do not enter real patient data. No live DDS, Keycloak, profile service, DICOM display or clinical functionality. Group renaming, moving and drag-and-drop ordering remain future work.
+CI and Windows UI verification pending. Do not enter real patient data. No live DICOM, Keycloak, profile service, DICOM display or clinical functionality. Group renaming, moving and drag-and-drop ordering remain future work.

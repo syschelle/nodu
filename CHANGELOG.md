@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.12 – table edge cleanup and neutral DICOM terminology (unreleased)
+
+- Remove trailing row-background overhang and redundant final divider while retaining horizontal scrolling and personal column widths.
+- Reserve vertical scrollbar space only when needed.
+- Draw gray patient sex watermarks with rounded endpoints and corrected reference silhouettes.
+- Use vendor-neutral DICOM terminology throughout current documentation and client.
+- Add a table extent and overflow regression test.
+
+CI and Windows visual validation pending. Synthetic data only.
+
 ## 0.1.11 – full-width table and bracketed result counts (unreleased)
 
 - Replace the fixed table width reserve with actual native scrollbar allocation.

@@ -334,6 +334,16 @@ fn is_demo_study(s: &Study) -> bool {
     matches!(s.id.as_str(), "TEST-01" | "TEST-04" | "TEST-09")
 }
 
+// egui_extras expands striped and selected cell backgrounds by half of item_spacing.
+// A gapless table must allocate the old inter-column space inside real cells instead.
+fn gapless_widths(mut widths: [f32; 12], order: &[usize; 11], spacing: f32) -> [f32; 12] {
+    widths[0] += spacing * 0.5;
+    for &id in order {
+        widths[id + 1] += if id == order[10] { spacing * 0.5 } else { spacing };
+    }
+    widths
+}
+
 fn table_extent(widths: &[f32;12], spacing: f32) -> f32 {
     widths.iter().sum::<f32>() + spacing * 11.0
 }
@@ -575,21 +585,27 @@ impl Worklist {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             // Match egui_extras 0.37 TableBuilder::available_width exactly.
             // Floating scrollbars allocate zero width; solid ones reserve their actual width.
-            let scrollbar_width = ui.spacing().scroll.allocated_width();
-            let available = usable_table_width(ui.available_rect_before_wrap().width(), scrollbar_width);
-            let spacing = ui.spacing().item_spacing.x;
-            let widths = column_widths(&layout, available, spacing);
-            let overflow = needs_horizontal_scroll(&widths, spacing, available);
             let row_height = study_row_height(ui.text_style_height(&egui::TextStyle::Body),
                 ui.text_style_height(&egui::TextStyle::Small));
+            let body_height = (height - 44.0).max(55.0);
+            let vertical_scroll = rows.len() as f32 * (row_height + ui.spacing().item_spacing.y) > body_height;
+            let scrollbar_width = if vertical_scroll { ui.spacing().scroll.allocated_width() } else { 0.0 };
+            let available = usable_table_width(ui.available_rect_before_wrap().width(), scrollbar_width);
+            let spacing = ui.spacing().item_spacing.x;
+            let logical_widths = column_widths(&layout, available, spacing);
+            let widths = gapless_widths(logical_widths, &order, spacing);
+            let overflow = needs_horizontal_scroll(&widths, 0.0, available);
             let mut render_table = |ui: &mut egui::Ui| {
+                    // Only the table uses zero horizontal cell spacing; the rest of the UI is unchanged.
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     let (header_fill, divider) = table_colors(ui.visuals().dark_mode);
                     let header_painter = ui.painter().clone();
                     let interaction_id = ui.scope_id().with("worklist_columns");
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                         .auto_shrink([false, false]).min_scrolled_height(0.0)
-                        .max_scroll_height((height - 44.0).max(55.0));
+                        .vscroll(vertical_scroll)
+                        .max_scroll_height(body_height);
                     builder = builder.column(Column::exact(widths[0]).clip(true));
                     for i in order {
                         builder = builder.column(Column::exact(widths[i+1]).clip(true));
@@ -600,7 +616,7 @@ impl Worklist {
                             // Paint one continuous, square-corner band before any header text.
                             // The parent painter spans the inter-cell spacing as well.
                             let band = egui::Rect::from_min_max(cell.min,
-                                egui::pos2(cell.left() + table_extent(&widths, spacing), cell.bottom()));
+                                egui::pos2(cell.left() + table_extent(&widths, 0.0), cell.bottom()));
                             header_painter.rect_filled(band, 0.0, header_fill);
                             table_divider(ui, cell, divider);
                             let mut all = !rows.is_empty() && rows.iter().all(|s| self.selected.contains(&s.id));
@@ -643,12 +659,14 @@ impl Worklist {
                                     ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                                 }
                                 if handle.drag_started() && active_column.is_none() {
-                                    started = Some((i, ColumnGesture::Resize { width: widths[i+1] }));
+                                    started = Some((i, ColumnGesture::Resize { width: logical_widths[i+1] }));
                                 }
                                 let line_color = if active_column == Some(i) || handle.hovered() {
                                     icons::ACTION_BLUE
                                 } else { divider };
-                                table_divider(ui, cell, line_color);
+                                if i != order[10] || active_column == Some(i) || handle.hovered() {
+                                    table_divider(ui, cell, line_color);
+                                }
                             });
                         }
                     }).body(|body| {
@@ -665,7 +683,12 @@ impl Worklist {
                             for i in order {
                                 row.col(|ui| {
                                 let cell = ui.max_rect();
-                                table_divider(ui, cell, if active_column == Some(i) { icons::ACTION_BLUE } else { divider });
+                                if i != order[10] || active_column == Some(i) {
+                                    table_divider(ui, cell, if active_column == Some(i) { icons::ACTION_BLUE } else { divider });
+                                }
+                                // Internal text inset replaces the old gap between data cells.
+                                ui.add_space(spacing * 0.5);
+                                ui.spacing_mut().item_spacing.x = spacing;
                                 match i {
                                 0 => {
                                     icons::sex_watermark(ui, cell, s.sex);
@@ -710,11 +733,11 @@ impl Worklist {
             if overflow {
                 egui::ScrollArea::horizontal().id_salt("study_horizontal").auto_shrink([false, false])
                     .max_height(height).show(ui, |ui| {
-                        ui.set_min_width(table_extent(&widths, spacing) + scrollbar_width);
+                        ui.set_min_width(table_extent(&widths, 0.0) + scrollbar_width);
                         render_table(ui);
                     });
             } else {
-                render_table(ui);
+                ui.scope(|ui| render_table(ui));
             }
         });
         if let Some((source, gesture)) = started {
@@ -865,6 +888,21 @@ mod tests{
         assert!((large.iter().sum::<f32>() + 77.0 - 1900.0).abs() < 0.1);
         assert!(large[1] > small[1]);
         assert_eq!(large[0], small[0]);
+    }
+
+    #[test]
+    fn gapless_cells_preserve_width_and_overflow_after_reordering() {
+        let mut layout = ColumnLayout::default();
+        for available in [600.0, 1700.0] {
+            layout.move_column(0, 10);
+            let original = column_widths(&layout, available, 7.0);
+            let drawn = gapless_widths(original, &layout.order, 7.0);
+            assert!((table_extent(&original, 7.0) - table_extent(&drawn, 0.0)).abs() < 0.1);
+            assert_eq!(needs_horizontal_scroll(&original, 7.0, available),
+                needs_horizontal_scroll(&drawn, 0.0, available));
+            let last = layout.order[10] + 1;
+            assert_eq!(drawn[last], original[last] + 3.5);
+        }
     }
 
     #[test]

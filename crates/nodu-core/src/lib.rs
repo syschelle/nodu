@@ -133,7 +133,7 @@ mod tests {
             ("192.0.2.10:11112", Service::Dimse, "192.0.2.10", 11112),
             ("2001:db8::10", Service::Keycloak, "2001:db8::10", 443),
             ("[2001:db8::10]:8443", Service::Wado, "2001:db8::10", 8443),
-            ("dds.example.org", Service::DimseTls, "dds.example.org", 2762),
+            ("dicom.example.org", Service::DimseTls, "dicom.example.org", 2762),
         ] {
             assert_eq!(Endpoint::parse(input, service), Ok(Endpoint { host: host.into(), port }));
         }

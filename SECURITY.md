@@ -19,3 +19,5 @@ Version 0.1.9 reads monitor geometry locally at startup only. It adds no depende
 Version 0.1.10 stores local monitor name/geometry and window preferences in window.json per OS account. No patient data, network access or external telemetry added. Corrupt preferences are preserved and reported. Startup placement is not a validated diagnostic monitor assignment.
 
 Version 0.1.11 changes table sizing and displays counts of the existing synthetic result set only. No additional dependencies, data fields, persistence changes or network access.
+
+Version 0.1.12 adds no dependencies, network access or patient-data persistence. Changes are presentation and terminology only; no interoperability claims or clinical approval are implied.
