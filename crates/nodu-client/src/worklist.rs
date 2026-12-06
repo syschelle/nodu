@@ -641,10 +641,17 @@ impl Worklist {
                                 let cell = ui.max_rect();
                                 table_divider(ui, cell, if active_column == Some(i) { icons::ACTION_BLUE } else { divider });
                                 match i {
-                                0 => { ui.vertical(|ui| {
+                                0 => {
+                                    icons::sex_watermark(ui, cell, s.sex);
+                                    ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0;
                                     ui.spacing_mut().interact_size.y = 12.0;
-                                    ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate()).on_hover_text(&s.patient);
+                                    ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate()).on_hover_text(format!("{} · {}", s.patient, match s.sex {
+                                        "w" | "f" | "F" => l.text("Weiblich", "Female"),
+                                        "m" | "M" => l.text("Männlich", "Male"),
+                                        "d" | "D" => l.text("Divers (Demodaten)", "Diverse (demo data)"),
+                                        _ => l.text("Unbekannt", "Unknown"),
+                                    }));
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 4.0;
                                         let age = age_on(&s.birth, DEMO_TODAY).map_or_else(
@@ -653,7 +660,7 @@ impl Worklist {
                                             display_birth(&s.birth)
                                         } else { s.birth.clone() };
                                         ui.add(egui::Label::new(egui::RichText::new(format!("*{birth} · {age}")).small()).truncate());
-                                        icons::sex_symbol(ui, s.sex, l);
+
                                     });
                                 }); }
                                 10 => {

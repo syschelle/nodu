@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.10 window preferences and patient watermark
+
+Tests cover remembered monitor priority, unique-name match after rearrangement, disconnected fallback, primary preference, geometry clamping, round-trip and malformed-file preservation. Manual Windows acceptance pending: independent monitor settings with unconfigured server endpoints, switch monitors and resize, close and reopen, change display topology and scaling, normal/maximized/borderless fullscreen/last mode, Escape fullscreen, cancel/reset/apply, both themes, readable gray watermark behind patient cell with unchanged text and accessible tooltip. Check server settings remain intact. CI, CodeQL and physical monitor validation pending.
+
 ## v0.1.9 startup monitor selection
 
 Unit tests cover unordered monitor enumeration, negative desktop coordinates, exact physical Full HD matching, portrait and higher-resolution exclusion, same-X tie breaking, primary fallback, leftmost fallback, invalid/empty monitor lists, and centered placement of a window that may exceed monitor dimensions. Manual acceptance pending: Windows 11 with multiple Full HD displays (primary in the middle or right), a leftmost non-Full-HD monitor, no Full HD monitor, disconnected monitor, mixed 100%/125%/150% DPI, and one monitor. Confirm that nodu opens maximized on the selected monitor, taskbar remains accessible, resolution/scale never change, the window is not off-screen and Full HD default columns fit at supported scaling. macOS placement is best-effort under the native window manager. CI and physical multi-monitor verification pending.

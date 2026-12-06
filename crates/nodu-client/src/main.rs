@@ -21,7 +21,13 @@ struct NoduApp {
     status: Option<(bool, String)>,
     worklist: worklist::Worklist,
     settings_open: bool,
+    settings_page: SettingsPage,
+    window_preferences: startup_monitor::WindowPreferences,
+    window_draft: startup_monitor::Preferences,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsPage { Monitor, Server }
 
 impl NoduApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -47,7 +53,11 @@ impl NoduApp {
             style.spacing.interact_size.y = 25.0;
             style.spacing.button_padding = egui::vec2(9.0, 5.0);
         });
-        Self { saved: settings.clone(), settings, path, load_failed, confirm_replace: false, status, worklist, settings_open: false }
+        let window_preferences = startup_monitor::WindowPreferences::new(path.as_ref().map(|p| p.with_file_name("window.json")));
+        window_preferences.place(cc);
+        let window_draft = window_preferences.preferences();
+        Self { saved: settings.clone(), settings, path, load_failed, confirm_replace: false, status, worklist, settings_open: false,
+            settings_page: SettingsPage::Monitor, window_preferences, window_draft }
     }
 
     fn save(&mut self) {
@@ -166,8 +176,13 @@ impl NoduApp {
 }
 
 impl eframe::App for NoduApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.window_preferences.observe(frame, &ctx);
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !self.settings_open
+            && ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
         let before = (self.settings.dark, self.settings.language);
         egui::Panel::top("nodu_header").show(ui, |ui| {
             let l = self.settings.language;
@@ -178,6 +193,7 @@ impl eframe::App for NoduApp {
                 ui.colored_label(ui.visuals().warn_fg_color, l.text("VIEWING · Nicht für klinische Nutzung", "VIEWING · Not for clinical use"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if icons::settings_button(ui).on_hover_text(l.text("Einstellungen", "Settings")).clicked() {
+                        self.window_draft = self.window_preferences.preferences();
                         self.settings_open = true;
                     }
                     egui::ComboBox::from_id_salt("header_language").width(48.0)
@@ -209,9 +225,47 @@ impl eframe::App for NoduApp {
         if self.settings_open {
             let mut open = true;
             egui::Window::new(self.settings.language.text("Einstellungen", "Settings"))
-                .id(egui::Id::unique("server_settings")).open(&mut open).collapsible(false).resizable(true).default_width(490.0)
-                .show(&ctx, |ui| { egui::ScrollArea::vertical().show(ui, |ui| self.settings_content(ui)); });
-            self.settings_open = open;
+                .id(egui::Id::unique("server_settings")).open(&mut open).collapsible(false).resizable(true).default_width(660.0)
+                .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, 60.0))
+                .show(&ctx, |ui| {
+                    let l = self.settings.language;
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(155.0);
+                            ui.selectable_value(&mut self.settings_page, SettingsPage::Monitor, l.text("Monitor & Fenster", "Monitor & window"));
+                            ui.selectable_value(&mut self.settings_page, SettingsPage::Server, l.text("Serverkonfiguration", "Server configuration"));
+                        });
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.set_min_width(420.0);
+                            egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| match self.settings_page {
+                                SettingsPage::Monitor => {
+                                    self.window_draft.show(ui, l);
+                                    if let Some(error) = &self.window_preferences.error {
+                                        ui.colored_label(ui.visuals().error_fg_color, error);
+                                    }
+                                    ui.add_space(12.0);
+                                    ui.separator();
+                                    ui.horizontal(|ui| {
+                                        if ui.button(l.text("Zurücksetzen", "Reset")).clicked() {
+                                            self.window_draft = startup_monitor::Preferences::default();
+                                        }
+                                        if ui.button(l.text("Abbrechen", "Cancel")).clicked() {
+                                            self.window_draft = self.window_preferences.preferences();
+                                            self.settings_open = false;
+                                        }
+                                        if ui.button(l.text("Übernehmen", "Apply")).clicked()
+                                            && self.window_preferences.apply(self.window_draft.clone()) {
+                                            self.settings_open = false;
+                                        }
+                                    });
+                                }
+                                SettingsPage::Server => self.settings_content(ui),
+                            });
+                        });
+                    });
+                });
+            self.settings_open = open && self.settings_open;
         }
     }
 }
@@ -226,8 +280,5 @@ fn main() -> eframe::Result {
             .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
-    eframe::run_native("nodu", options, Box::new(|cc| {
-        startup_monitor::place_and_maximize(cc);
-        Ok(Box::new(NoduApp::new(cc)))
-    }))
+    eframe::run_native("nodu", options, Box::new(|cc| Ok(Box::new(NoduApp::new(cc)))))
 }
