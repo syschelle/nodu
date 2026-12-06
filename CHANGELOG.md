@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9 – Full HD startup monitor selection (unreleased)
+
+- Prefer the leftmost connected monitor with an active physical resolution of exactly 1920×1080.
+- Fall back to the primary monitor, then the leftmost valid monitor if necessary.
+- Position the native window using physical desktop coordinates before maximizing; preserve OS taskbar and display settings.
+- Add monitor-selection and placement tests without new dependencies.
+
+CI and multi-monitor visual validation pending. Synthetic data only.
+
 ## 0.1.8 – flat table header and live column gestures (unreleased)
 
 - Use a continuous square-corner gray header with centered captions and subtle column dividers in both themes.

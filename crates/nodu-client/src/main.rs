@@ -3,6 +3,7 @@
 mod config;
 mod worklist;
 mod icons;
+mod startup_monitor;
 
 use config::{Language, Settings};
 use eframe::egui;
@@ -219,10 +220,14 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1920.0, 1080.0])
-            .with_maximized(true)
+            // Position the normal window before maximizing, so the OS chooses the intended monitor.
+            .with_inner_size([1000.0, 700.0])
+            .with_maximized(false)
             .with_min_inner_size([900.0, 600.0]),
         ..Default::default()
     };
-    eframe::run_native("nodu", options, Box::new(|cc| Ok(Box::new(NoduApp::new(cc)))))
+    eframe::run_native("nodu", options, Box::new(|cc| {
+        startup_monitor::place_and_maximize(cc);
+        Ok(Box::new(NoduApp::new(cc)))
+    }))
 }

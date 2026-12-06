@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.9 startup monitor selection
+
+Unit tests cover unordered monitor enumeration, negative desktop coordinates, exact physical Full HD matching, portrait and higher-resolution exclusion, same-X tie breaking, primary fallback, leftmost fallback, invalid/empty monitor lists, and centered placement of a window that may exceed monitor dimensions. Manual acceptance pending: Windows 11 with multiple Full HD displays (primary in the middle or right), a leftmost non-Full-HD monitor, no Full HD monitor, disconnected monitor, mixed 100%/125%/150% DPI, and one monitor. Confirm that nodu opens maximized on the selected monitor, taskbar remains accessible, resolution/scale never change, the window is not off-screen and Full HD default columns fit at supported scaling. macOS placement is best-effort under the native window manager. CI and physical multi-monitor verification pending.
+
 ## v0.1.8 flat table header and live column gestures
 
 Regression tests cover baseline-relative resizing, minimum/maximum widths, crossing multiple column centers, reversing the drag, and preserving the original layout during preview. Manual Windows 11 acceptance pending: continuous rectangular gray header across all columns (including checkbox), centered captions, subtle dividers in both themes, no rounded title chips, unchanged patient rows, live resizing and reordering before release, stable sorting after reorder, Escape cancellation, persistence only on release, reset by right-click, Full HD no default horizontal scrollbar, and stable virtualized scrolling. Check 100% and 125% scaling. Dragging outside the visible viewport does not automatically scroll horizontally. CI and visual validation pending; synthetic data only.
