@@ -1,6 +1,6 @@
 # nodu
 
-Native Rust PACS client and future Kubernetes management service for DeepUnity DICOM Services.
+Native Rust PACS client and future Kubernetes management service for vendor-neutral DICOM services.
 
 **Status: v0.1.6 development prototype. Not for clinical use.**
 
@@ -60,3 +60,5 @@ Version 0.1.9 selects the leftmost monitor currently running at exactly 1920×10
 Version 0.1.10 adds grouped Monitor & Window and Server settings. Window preferences are independent of endpoint validation and stored locally in window.json. By default startup is a normal window; the last monitor takes precedence over the leftmost Full HD fallback. Optional primary monitor, maximized, borderless fullscreen and last-mode startup are available. Normal geometry is restored within the current monitor bounds. Preferences apply at next startup; Escape exits fullscreen. Patient sex symbols are softly rendered gray watermarks behind the cell content, with an explicit text tooltip. No additional dependencies.
 
 Version 0.1.11 fills the table's usable width using the native scrollbar allocation rather than a fixed reserve. The final visible column absorbs spare space if all weighted columns have custom widths, without changing saved preferences. The German time header is now Zeit; its default minimum is reduced and the status column receives more room. Worklist titles and sidebar list names show live bracketed result counts based on applied filters and the saved list definitions respectively, including favorites and demo lists.
+
+Version 0.1.12 eliminates the native table's trailing stripe overhang using gapless cell geometry while preserving horizontal scrolling, selection and saved widths. Vertical scrollbar allocation is conditional on actual row overflow. The three neutral gray patient watermarks use rounded reference silhouettes. The project documentation and connection indicator use vendor-neutral DICOM terminology.

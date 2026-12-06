@@ -207,7 +207,7 @@ impl eframe::App for NoduApp {
                     }
                     ui.separator();
                     // No live connections in this prototype: all three services are disconnected.
-                    for name in ["nodu Server", "Keycloak", "DDS"] {
+                    for name in ["nodu Server", "Keycloak", "DICOM"] {
                         ui.horizontal(|ui| {
                             ui.label(name);
                             icons::connection_dot(ui, false, false)

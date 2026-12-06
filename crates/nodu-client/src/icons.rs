@@ -7,10 +7,6 @@ fn point(rect: Rect, x: f32, y: f32) -> Pos2 {
     Pos2::new(rect.left() + x * rect.width() / 16.0, rect.top() + y * rect.height() / 16.0)
 }
 
-fn line(ui: &Ui, rect: Rect, a: (f32,f32), b: (f32,f32), stroke: Stroke) {
-    ui.painter().line_segment([point(rect,a.0,a.1),point(rect,b.0,b.1)],stroke);
-}
-
 pub fn settings_button(ui: &mut Ui) -> Response {
     let response = ui.add_sized([30.0, 28.0], egui::Button::new(""));
     let rect = Rect::from_center_size(response.rect.center(), Vec2::splat(18.0));
@@ -59,41 +55,50 @@ pub fn favorite_star(ui: &mut Ui) {
     ui.painter().add(Shape::closed_line(vertices, Stroke::new(1.7,color)));
 }
 
+// Rounded endpoints are drawn explicitly so the shapes do not depend on font glyphs.
+fn rounded_line(painter: &egui::Painter, rect: Rect, a: (f32,f32), b: (f32,f32), stroke: Stroke) {
+    let a = point(rect,a.0,a.1);
+    let b = point(rect,b.0,b.1);
+    painter.line_segment([a,b],stroke);
+    painter.circle_filled(a,stroke.width * 0.5,stroke.color);
+    painter.circle_filled(b,stroke.width * 0.5,stroke.color);
+}
+
 pub fn sex_watermark(ui: &Ui, cell: Rect, sex: &str) {
-    // Draw before text, within the cell, without allocating space or creating a badge.
-    let size = (cell.height() - 8.0).clamp(16.0, 30.0);
+    // Draw the three reference silhouettes before text, in neutral translucent gray.
+    // No badge, background fill or extra column space.
+    let size = (cell.height() - 8.0).min(cell.width() - 8.0).clamp(0.0, 32.0);
+    if size < 12.0 { return; }
     let rect = Rect::from_center_size(Pos2::new(cell.right() - size * 0.65, cell.center().y), Vec2::splat(size));
     let gray = if ui.visuals().dark_mode { 210 } else { 35 };
-    // Two low-alpha outer passes soften the contour without a GPU blur dependency.
-    for (width, alpha) in [(5.0, 5), (3.8, 8), (2.5, 36)] {
-        let stroke = Stroke::new(width, Color32::from_rgba_unmultiplied(gray, gray, gray, alpha));
-        match sex {
-        "w" | "f" | "F" => {
-            ui.painter().circle_stroke(point(rect,8.0,5.1),size * 0.216,stroke);
-            line(ui,rect,(8.0,8.8),(8.0,14.3),stroke);
-            line(ui,rect,(4.8,11.4),(11.2,11.4),stroke);
-        }
+    let painter = ui.painter().with_clip_rect(cell);
+    let stroke = Stroke::new(size * 0.09, Color32::from_rgba_unmultiplied(gray,gray,gray,52));
+    let ring = |x,y,r| painter.circle_stroke(point(rect,x,y),size*r/16.0,stroke);
+    let line = |a,b| rounded_line(&painter,rect,a,b,stroke);
+    match sex {
         "m" | "M" => {
-            ui.painter().circle_stroke(point(rect,5.6,10.2),size * 0.233,stroke);
-            line(ui,rect,(8.4,7.3),(14.0,1.8),stroke);
-            line(ui,rect,(8.8,1.8),(14.0,1.8),stroke);
-            line(ui,rect,(14.0,1.8),(14.0,7.0),stroke);
+            ring(6.2,9.8,4.0);
+            line((9.05,6.95),(13.8,2.2));
+            line((10.3,2.2),(13.8,2.2));
+            line((13.8,2.2),(13.8,5.7));
+        }
+        "w" | "f" | "F" => {
+            ring(8.0,5.5,4.0);
+            line((8.0,9.5),(8.0,14.4));
+            line((5.5,12.0),(10.5,12.0));
         }
         "d" | "D" => {
-            ui.painter().circle_stroke(point(rect,8.0,8.6),size * 0.20,stroke);
-            line(ui,rect,(8.0,11.8),(8.0,15.0),stroke);
-            line(ui,rect,(5.4,13.5),(10.6,13.5),stroke);
-            line(ui,rect,(10.6,6.0),(14.0,1.6),stroke);
-            line(ui,rect,(10.0,1.6),(14.0,1.6),stroke);
-            line(ui,rect,(14.0,1.6),(14.0,5.5),stroke);
-            line(ui,rect,(5.4,6.0),(2.0,1.6),stroke);
-            line(ui,rect,(2.0,1.6),(6.0,1.6),stroke);
-            line(ui,rect,(2.0,1.6),(2.0,5.5),stroke);
+            ring(8.0,8.0,3.8);
+            line((10.7,5.3),(14.0,2.0));
+            line((10.8,2.0),(14.0,2.0));
+            line((14.0,2.0),(14.0,5.2));
+            // The upper-left diagonal ends in a transverse bar, not a second arrow.
+            line((5.3,5.3),(2.8,2.8));
+            line((1.5,4.1),(4.1,1.5));
+            line((8.0,11.8),(8.0,15.0));
+            line((5.7,13.4),(10.3,13.4));
         }
-        _ => {
-            ui.painter().circle_stroke(rect.center(),size * 0.24,stroke);
-        }
-        }
+        _ => { ring(8.0,8.0,3.8); }
     }
 }
 

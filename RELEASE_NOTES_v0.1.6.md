@@ -9,4 +9,4 @@ Unsigned development preview; not for clinical use.
 - Reserve a padded footer below the responsive worklist table.
 - Retain existing local configuration and filter groups, Windows GUI subsystem and release workflow.
 
-No new dependencies. Age is calculated at the fixed synthetic demo date. All connections remain disconnected; actual DDS and Keycloak connectivity is not implemented. CI and manual Windows visual validation pending.
+No new dependencies. Age is calculated at the fixed synthetic demo date. All connections remain disconnected; actual DICOM and Keycloak connectivity is not implemented. CI and manual Windows visual validation pending.
