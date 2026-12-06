@@ -137,7 +137,7 @@ fn symbol_mask(symbol: SexSymbol) -> egui::ColorImage {
 }
 
 fn symbol_texture(ctx: &egui::Context, symbol: SexSymbol) -> egui::TextureHandle {
-    let id = egui::Id::new(symbol.texture_name());
+    let id = egui::Id::unique(symbol.texture_name());
     if let Some(texture) = ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id)) {
         return texture;
     }
