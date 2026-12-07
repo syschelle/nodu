@@ -84,3 +84,5 @@ Version 0.1.21 puts New search at the top of the sidebar and collapsible Favorit
 Version 0.1.22 provides native vector favorite stars, collapsible favorite groups mirroring saved worklists, and a configurable responsive search form. Search-field visibility and order are stored locally. The advanced editor remains available. Archive choices RAD Archiv and Demo Archiv, issuer, source AET and Study UID are synthetic metadata; no live archive lookup. Date calendar and today/yesterday presets are available; ISO, dotted German and US slash input supported. The quick form edits the first matching criterion while advanced mode supports repeated criteria and custom operators.
 
 Version 0.1.23 removes favorite-list counts from the Favorites heading and its group headings. Individual worklists continue to display matching study counts, including in Favorites.
+
+Version 0.1.24 is a fresh build of v0.1.23 after a reported Windows launch failure and an unsuccessful tag workflow startup. No application behavior or settings changes. Windows runtime validation remains pending.
