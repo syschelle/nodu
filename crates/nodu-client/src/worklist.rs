@@ -8,9 +8,9 @@ const DEMO_TODAY: &str = "2026-12-04";
 const DEMO_YESTERDAY: &str = "2026-12-03";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
-enum Field { Modality, Date, Accession, Service, Physician, Location, Patient, PatientId, Description, Birth, Sex }
+enum Field { Modality, Date, Accession, Service, Physician, Location, Patient, PatientId, Description, Birth, Sex, NameOrPid, Issuer, StudyUid, SourceAet, Archive, Status }
 impl Field {
-    const ALL: [Self; 11] = [Self::Modality, Self::Date, Self::Accession, Self::Service, Self::Physician, Self::Location, Self::Patient, Self::PatientId, Self::Description, Self::Birth, Self::Sex];
+    const ALL: [Self; 17] = [Self::NameOrPid, Self::Issuer, Self::Birth, Self::Date, Self::Modality, Self::Accession, Self::StudyUid, Self::SourceAet, Self::Archive, Self::Status, Self::Service, Self::Physician, Self::Location, Self::Patient, Self::PatientId, Self::Description, Self::Sex];
     fn label(self, l: Language) -> &'static str {
         match self {
             Self::Modality => l.text("Modalität", "Modality"),
@@ -24,6 +24,12 @@ impl Field {
             Self::Description => l.text("Beschreibung", "Description"),
             Self::Birth => l.text("Geburtsdatum", "Birth date"),
             Self::Sex => l.text("Geschlecht", "Sex"),
+            Self::NameOrPid => l.text("Name oder PID", "Name or PID"),
+            Self::Issuer => l.text("Aussteller der PID", "Issuer of PID"),
+            Self::StudyUid => l.text("Studien-UID", "Study UID"),
+            Self::SourceAet => l.text("Quell-AET", "Source AET"),
+            Self::Archive => l.text("Archiv", "Archive"),
+            Self::Status => l.text("Studienstatus", "Study status"),
         }
     }
 }
@@ -57,7 +63,23 @@ struct Filter {
 struct Group { name: String, filters: Vec<Filter> }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
-struct Library { groups: Vec<Group>, dark: Option<bool>, language: Option<Language>, columns: ColumnLayout }
+struct Library {
+    groups: Vec<Group>, dark: Option<bool>, language: Option<Language>, columns: ColumnLayout,
+    search_fields: Vec<Field>,
+}
+
+fn default_search_fields() -> Vec<Field> {
+    vec![Field::NameOrPid, Field::Issuer, Field::Birth, Field::Date, Field::Modality,
+        Field::Accession, Field::StudyUid, Field::SourceAet, Field::Archive, Field::Status]
+}
+
+fn normalize_search_fields(fields: &mut Vec<Field>) {
+    let mut seen = Vec::new();
+    fields.retain(|field| {
+        if seen.contains(field) { false } else { seen.push(*field); true }
+    });
+    if fields.is_empty() { *fields = default_search_fields(); }
+}
 
 fn preset(name: &str, criteria: Vec<Criterion>, favorite: bool) -> Filter {
     Filter { name: name.into(), criteria, favorite, ..Filter::default() }
@@ -65,7 +87,7 @@ fn preset(name: &str, criteria: Vec<Criterion>, favorite: bool) -> Filter {
 impl Default for Library {
     fn default() -> Self {
         let c = Criterion::new;
-        Self { dark: None, language: None, columns: ColumnLayout::default(), groups: vec![
+        Self { dark: None, language: None, columns: ColumnLayout::default(), search_fields: default_search_fields(), groups: vec![
             Group { name: "Radiologie".into(), filters: vec![
                 preset("CT heute", vec![c(Field::Modality,"CT"), c(Field::Date,"today"), c(Field::Accession,""), c(Field::Service,""), c(Field::Physician,""), c(Field::Location,"")], false),
                 preset("CR heute", vec![c(Field::Modality,"CR"), c(Field::Date,"today")], false),
@@ -87,6 +109,7 @@ fn load_library(path: &Path) -> io::Result<Library> {
         Ok(bytes) => {
             let mut library: Library = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
             library.columns.validate();
+            normalize_search_fields(&mut library.search_fields);
             Ok(library)
         },
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Library::default()),
@@ -111,6 +134,7 @@ struct Study {
     service: &'static str, physician: &'static str, location: &'static str,
     birth: String, sex: &'static str, status: usize,
     series: u32, instances: u32,
+    study_uid: String, issuer: &'static str, source_aet: &'static str, archive: &'static str,
 }
 impl Study {
     fn value(&self, field: Field) -> &str {
@@ -119,15 +143,27 @@ impl Study {
             Field::Date => self.date, Field::Accession => &self.accession, Field::Service => self.service,
             Field::Physician => self.physician, Field::Location => self.location, Field::Description => self.description,
             Field::Birth => &self.birth, Field::Sex => self.sex,
+            Field::NameOrPid => &self.patient, Field::Issuer => self.issuer,
+            Field::StudyUid => &self.study_uid, Field::SourceAet => self.source_aet,
+            Field::Archive => self.archive, Field::Status => match self.status { 0 => "reported", 1 => "in_progress", _ => "pending" },
         }
     }
     fn matches(&self, c: &Criterion) -> bool {
-        let a = self.value(c.field).to_lowercase();
         let raw = c.value.trim().to_lowercase();
+        let normalized = if matches!(c.field, Field::Date | Field::Birth) {
+            normalize_date_input(&raw)
+        } else { raw.clone() };
         let b = if c.field == Field::Date {
-            match raw.as_str() { "today" | "heute" => DEMO_TODAY, "yesterday" | "gestern" => DEMO_YESTERDAY, _ => raw.as_str() }
-        } else { raw.as_str() };
-        match c.op { Op::Equal => a == b, Op::Contains => a.contains(b), Op::NotEqual => a != b, Op::StartsWith => a.starts_with(b) }
+            match normalized.as_str() { "today" | "heute" => DEMO_TODAY, "yesterday" | "gestern" => DEMO_YESTERDAY, _ => normalized.as_str() }
+        } else { normalized.as_str() };
+        let compare = |value: &str| {
+            let a = value.to_lowercase();
+            match c.op { Op::Equal => a == b, Op::Contains => a.contains(b), Op::NotEqual => a != b, Op::StartsWith => a.starts_with(b) }
+        };
+        if c.field == Field::NameOrPid {
+            if c.op == Op::NotEqual { compare(&self.patient) && compare(&self.patient_id) }
+            else { compare(&self.patient) || compare(&self.patient_id) }
+        } else { compare(self.value(c.field)) }
     }
     fn accepts(&self, f: &Filter) -> bool {
         let mut active = f.criteria.iter().filter(|c| !c.value.trim().is_empty()).peekable();
@@ -161,9 +197,23 @@ fn demo_studies() -> Vec<Study> {
             sex:if patient == 3 {"d"} else if patient.is_multiple_of(2) {"w"} else {"m"},status:i%3,
             // Synthetic counters only, corresponding to the approved demo mockup.
             series: [5,6,4,4,2,8,5,4,6,2,5,3][i],
-            instances: [143,210,126,98,2,256,120,112,67,3,155,90][i]
+            instances: [143,210,126,98,2,256,120,112,67,3,155,90][i],
+            study_uid: format!("2.25.1000000000000000000000000000000000{:02}", i + 1),
+            issuer: "DEMO",
+            source_aet: match modality { "CT" => "DEMO_CT", "MR" => "DEMO_MR", _ => "DEMO_CR" },
+            archive: if date == DEMO_TODAY { "RAD Archiv" } else { "Demo Archiv" }
         }
     }).collect()
+}
+
+fn normalize_date_input(value: &str) -> String {
+    // ISO is unambiguous. German dotted and US slash dates are also accepted.
+    for pattern in ["%Y-%m-%d", "%d.%m.%Y", "%m/%d/%Y"] {
+        if let Ok(date) = chrono::NaiveDate::parse_from_str(value.trim(), pattern) {
+            return date.format("%Y-%m-%d").to_string();
+        }
+    }
+    value.trim().to_owned()
 }
 
 fn parse_date(value: &str) -> Option<(u32, u32, u32)> {
@@ -356,6 +406,121 @@ fn patient_tooltip(painter: &egui::Painter, id: egui::Id, anchor: egui::Pos2,
     }).map(|output| output.response.rect)
 }
 
+fn status_option(value: &str, l: Language) -> &str {
+    match value {
+        "reported" => l.text("Befundet", "Reported"),
+        "in_progress" => l.text("In Bearbeitung", "In progress"),
+        "pending" => l.text("Ausstehend", "Pending"),
+        "" => l.text("Alle Studien", "All studies"),
+        _ => value,
+    }
+}
+
+fn quick_value(filter: &Filter, field: Field) -> String {
+    filter.criteria.iter().find(|c| c.field == field)
+        .map_or_else(String::new, |c| c.value.clone())
+}
+
+fn set_quick_value(filter: &mut Filter, field: Field, value: String) {
+    if let Some(criterion) = filter.criteria.iter_mut().find(|c| c.field == field) {
+        criterion.value = value;
+    } else if !value.is_empty() {
+        let op = if field == Field::NameOrPid { Op::Contains } else { Op::Equal };
+        filter.criteria.push(Criterion { field, op, value });
+    }
+}
+
+fn quick_dropdown(ui: &mut egui::Ui, value: &mut String, options: &[&str], field: Field, l: Language) {
+    let selected = if field == Field::Status { status_option(value, l) }
+        else if value.is_empty() { l.text("Alle", "All") } else { value.as_str() };
+    egui::ComboBox::from_id_salt("value").width((ui.available_width() - 18.0).max(60.0))
+        .selected_text(selected.to_owned()).show_ui(ui, |ui| {
+            for &option in options {
+                let label = if field == Field::Status { status_option(option, l) }
+                    else if option.is_empty() { l.text("Alle", "All") } else { option };
+                ui.selectable_value(value, option.to_owned(), label);
+            }
+        });
+}
+
+fn date_control(ui: &mut egui::Ui, value: &mut String, field: Field, l: Language, locale: chrono::Locale) {
+    use chrono::Datelike;
+    ui.horizontal(|ui| {
+        let width = (ui.available_width() - 52.0).max(45.0);
+        ui.add(egui::TextEdit::singleline(value).desired_width(width)
+            .hint_text(l.text("Datum (z. B. 04.12.2026)", "Date (YYYY-MM-DD)")));
+        let response = ui.button(l.text("Kal.", "Cal.")).on_hover_text(l.text("Datum auswählen", "Choose date"));
+        let id = response.id.with("month");
+        let fallback = chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        let initial = chrono::NaiveDate::parse_from_str(&normalize_date_input(value), "%Y-%m-%d").unwrap_or(fallback);
+        let mut month = ui.ctx().data(|data| data.get_temp::<(i32,u32)>(id)).unwrap_or((initial.year(), initial.month()));
+        if response.clicked() { month = (initial.year(), initial.month()); }
+        let mut chosen = None;
+        egui::Popup::menu(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut month.0).range(1900..=2100).speed(1.0));
+                egui::ComboBox::from_id_salt("month_select").selected_text(
+                    chrono::NaiveDate::from_ymd_opt(month.0, month.1, 1).unwrap().format_localized("%B", locale).to_string()
+                ).show_ui(ui, |ui| {
+                    for m in 1..=12 {
+                        let label = chrono::NaiveDate::from_ymd_opt(month.0, m, 1).unwrap().format_localized("%B", locale).to_string();
+                        ui.selectable_value(&mut month.1, m, label);
+                    }
+                });
+            });
+            let first = chrono::NaiveDate::from_ymd_opt(month.0, month.1, 1).unwrap();
+            let offset = first.weekday().num_days_from_monday() as usize;
+            egui::Grid::new("days").spacing([3.0, 3.0]).show(ui, |ui| {
+                for day in l.text("Mo Di Mi Do Fr Sa So", "Mo Tu We Th Fr Sa Su").split_whitespace() { ui.small(day); }
+                ui.end_row();
+                for slot in 0_usize..42 {
+                    let date = slot.checked_sub(offset).and_then(|d| chrono::NaiveDate::from_ymd_opt(month.0, month.1, d as u32 + 1));
+                    if let Some(date) = date {
+                        if ui.selectable_label(date == initial, date.day().to_string()).clicked() {
+                            chosen = Some(date.format("%Y-%m-%d").to_string());
+                        }
+                    } else { ui.label(""); }
+                    if slot % 7 == 6 { ui.end_row(); }
+                }
+            });
+            if field == Field::Date {
+                ui.horizontal(|ui| {
+                    if ui.button(l.text("Heute", "Today")).clicked() { chosen = Some("today".into()); }
+                    if ui.button(l.text("Gestern", "Yesterday")).clicked() { chosen = Some("yesterday".into()); }
+                });
+            }
+            if ui.button(l.text("Leeren", "Clear")).clicked() { chosen = Some(String::new()); }
+        });
+        ui.ctx().data_mut(|data| data.insert_temp(id, month));
+        if let Some(date) = chosen {
+            *value = date;
+            egui::Popup::close_all(ui.ctx());
+        }
+    });
+}
+
+fn quick_field(ui: &mut egui::Ui, filter: &mut Filter, field: Field, l: Language, locale: chrono::Locale) -> bool {
+    let mut value = quick_value(filter, field);
+    let original = value.clone();
+    let mut enter = false;
+    ui.push_id(field.label(Language::English), |ui| {
+        ui.small(if field == Field::Date { l.text("Studiendatum", "Study date") } else { field.label(l) });
+        match field {
+            Field::Modality => quick_dropdown(ui, &mut value, &["", "CT", "CR", "MR", "DX", "US", "MG", "NM", "PT", "XA"], field, l),
+            Field::Archive => quick_dropdown(ui, &mut value, &["", "RAD Archiv", "Demo Archiv"], field, l),
+            Field::SourceAet => quick_dropdown(ui, &mut value, &["", "DEMO_CT", "DEMO_MR", "DEMO_CR"], field, l),
+            Field::Status => quick_dropdown(ui, &mut value, &["", "reported", "in_progress", "pending"], field, l),
+            Field::Birth | Field::Date => date_control(ui, &mut value, field, l, locale),
+            _ => {
+                let response = ui.add(egui::TextEdit::singleline(&mut value).desired_width(f32::INFINITY).hint_text(field.label(l)));
+                enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            }
+        }
+    });
+    if value != original { set_quick_value(filter, field, value); }
+    enter
+}
+
 fn filter_summary(f: &Filter, l: Language) -> String {
     let parts: Vec<_> = f.criteria.iter().filter(|c| !c.value.trim().is_empty()).map(|c| {
         let value = if c.field == Field::Date {
@@ -364,7 +529,8 @@ fn filter_summary(f: &Filter, l: Language) -> String {
                 "yesterday" | "gestern" => l.text("gestern", "yesterday").to_owned(),
                 _ => c.value.trim().to_owned(),
             }
-        } else { c.value.trim().to_owned() };
+        } else if c.field == Field::Status { status_option(c.value.trim(), l).to_owned() }
+            else { c.value.trim().to_owned() };
         format!("{} {} {}", c.field.label(l), c.op.label(l), value)
     }).collect();
     let mut result = parts.join(if f.any { l.text(" ODER ", " OR ") } else { l.text(" UND ", " AND ") });
@@ -734,10 +900,13 @@ fn list_menu(response: &egui::Response, key: ListKey, favorite: bool,
         .id(response.id.with("worklist_hover_menu"))
         .anchor(egui::Rect::from_min_max(response.rect.right_top(), response.rect.right_bottom()))
         .show(|ui| {
-            if ui.button(if favorite { l.text("★  Aus Favoriten entfernen", "★  Remove from favorites") }
-                else { l.text("☆  Zu Favoriten hinzufügen", "☆  Add to favorites") }).clicked() {
-                action = Some(ListAction::Favorite);
-            }
+            ui.horizontal(|ui| {
+                if icons::favorite_button(ui, favorite).clicked()
+                    || ui.button(if favorite { l.text("Aus Favoriten entfernen", "Remove from favorites") }
+                        else { l.text("Zu Favoriten hinzufügen", "Add to favorites") }).clicked() {
+                    action = Some(ListAction::Favorite);
+                }
+            });
             ui.separator();
             if ui.button(l.text("Arbeitsliste bearbeiten", "Edit worklist")).clicked() { action = Some(ListAction::Edit); }
             if ui.button(l.text("Arbeitsliste duplizieren", "Duplicate worklist")).clicked() { action = Some(ListAction::Duplicate); }
@@ -765,6 +934,8 @@ pub struct Worklist {
     list_hover: Option<ListHover>,
     delete_target: Option<(usize, usize)>,
     delete_error: String,
+    search_config: Option<Vec<Field>>,
+    search_advanced: bool,
 }
 impl Worklist {
     pub fn new(path: Option<PathBuf>) -> Self {
@@ -777,7 +948,7 @@ impl Worklist {
         let draft = active.map(|(i,j)|library.groups[i].filters[j].clone()).unwrap_or_default();
         Self { library,path,load_error,notice,applied:draft.clone(),draft,active,demo:false,rows:demo_studies(),
             selected:BTreeSet::new(),sort:2,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None,
-            collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale(), patient_hover:None, list_hover:None, delete_target:None, delete_error:String::new() }
+            collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale(), patient_hover:None, list_hover:None, delete_target:None, delete_error:String::new(), search_config:None, search_advanced:false }
     }
     pub fn preferences(&self) -> (Option<bool>, Option<Language>) { (self.library.dark,self.library.language) }
     pub fn set_preferences(&mut self, dark: bool, language: Language) {
@@ -929,7 +1100,7 @@ impl Worklist {
             self.list_hover = None;
         }
         if self.collapsed { return; }
-        let menu_enabled = self.dialog.is_none() && self.delete_target.is_none();
+        let menu_enabled = self.dialog.is_none() && self.delete_target.is_none() && self.search_config.is_none();
         if !menu_enabled { self.list_hover = None; }
         // Keep hover state separate while iterating the immutable saved library.
         // Commit list actions only after rendering all list entries.
@@ -943,24 +1114,31 @@ impl Worklist {
             let mut choice = None;
             let mut action = None;
             let favorite_count = self.library.groups.iter().flat_map(|g| &g.filters).filter(|f| f.favorite).count();
-            egui::CollapsingHeader::new(format!("★  {} [{favorite_count}]", l.text("Favoriten", "Favorites")))
-                .id_salt("favorite_worklists").default_open(true).show(ui, |ui| {
+            egui::CollapsingHeader::new(format!("{} [{favorite_count}]", l.text("Favoriten", "Favorites")))
+                .id_salt("favorite_worklists").default_open(true)
+                .icon(|ui, openness, response| icons::paint_favorite(ui, response.rect, openness > 0.5))
+                .show(ui, |ui| {
                 if favorite_count == 0 { ui.small(l.text("Keine Favoriten", "No favorites")); }
                 for (i, g) in self.library.groups.iter().enumerate() {
-                    for (j, f) in g.filters.iter().enumerate().filter(|(_, f)| f.favorite) {
-                        ui.push_id(("favorite", i, j), |ui| {
-                            ui.horizontal(|ui| {
-                                icons::favorite_star(ui);
-                                let response = ui.selectable_label(self.active == Some((i, j)), counted_label(&f.name, self.count(f)));
-                                if response.clicked() { choice = Some((i, j)); }
-                                if menu_enabled {
-                                    if let Some(a) = list_menu(&response, ListKey { favorite_section: true, index: (i, j) }, f.favorite, &mut list_hover, l) {
-                                        action = Some(((i, j), a));
-                                    }
-                                }
-                            });
+                    let count = g.filters.iter().filter(|f| f.favorite).count();
+                    if count == 0 { continue; }
+                    egui::CollapsingHeader::new(counted_label(&g.name, count))
+                        .id_salt(("favorite_group", i)).default_open(true).show(ui, |ui| {
+                            for (j, f) in g.filters.iter().enumerate().filter(|(_, f)| f.favorite) {
+                                ui.push_id(("favorite", i, j), |ui| {
+                                    ui.horizontal(|ui| {
+                                        icons::favorite_star(ui);
+                                        let response = ui.selectable_label(self.active == Some((i, j)), counted_label(&f.name, self.count(f)));
+                                        if response.clicked() { choice = Some((i, j)); }
+                                        if menu_enabled {
+                                            if let Some(a) = list_menu(&response, ListKey { favorite_section: true, index: (i, j) }, f.favorite, &mut list_hover, l) {
+                                                action = Some(((i, j), a));
+                                            }
+                                        }
+                                    });
+                                });
+                            }
                         });
-                    }
                 }
             });
             ui.separator();
@@ -1018,47 +1196,119 @@ impl Worklist {
     fn criteria(&mut self, ui: &mut egui::Ui, l: Language) {
         let summary = filter_summary(&self.applied, l);
         let pending = self.draft != self.applied;
+        let locale = date_locale(self.regional_locale.as_deref(), l);
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 let hint = if self.criteria_open { l.text("Suchkriterien ausblenden", "Hide criteria") }
                     else { l.text("Suchkriterien anzeigen", "Show criteria") };
                 if icons::chevron_button(ui, self.criteria_open).on_hover_text(hint).clicked() { self.criteria_open = !self.criteria_open; }
-                if !self.criteria_open {
-                    if pending { ui.colored_label(ui.visuals().warn_fg_color, l.text("Nicht angewendet", "Not applied")); }
-                    ui.add(egui::Label::new(egui::RichText::new(&summary).color(ui.visuals().hyperlink_color)).truncate())
-                        .on_hover_text(&summary);
-                } else {
-                    ui.strong(l.text("Suchkriterien", "Search criteria"));
-                    ui.label(l.text("Verknüpfung:", "Match:"));
-                    ui.selectable_value(&mut self.draft.any, false, l.text("UND", "AND"));
-                    ui.selectable_value(&mut self.draft.any, true, l.text("ODER", "OR"));
+                if pending { ui.colored_label(ui.visuals().warn_fg_color, l.text("Nicht angewendet", "Not applied")); }
+                if ui.button(l.text("Filter konfigurieren", "Configure filters")).clicked() {
+                    self.search_config = Some(self.library.search_fields.clone());
+                    self.patient_hover = None;
+                    self.list_hover = None;
                 }
+                ui.add(egui::Label::new(egui::RichText::new(&summary).color(ui.visuals().hyperlink_color)).truncate())
+                    .on_hover_text(&summary);
             });
             if self.criteria_open {
-                let mut remove = Vec::new();
-                // Constrain the expanded editor so a long criteria list cannot consume the table.
-                egui::ScrollArea::vertical().id_salt("criteria_editor").max_height((ui.available_height() * 0.34).clamp(90.0, 220.0)).show(ui, |ui| {
-                    if ui.available_width() >= 850.0 {
-                        ui.columns(2, |columns| {
-                            let split = self.draft.criteria.len().div_ceil(2);
-                            for (i, c) in self.draft.criteria.iter_mut().enumerate() {
-                                if Self::criterion_ui(&mut columns[usize::from(i >= split)], i, c, l) { remove.push(i); }
-                            }
-                        });
-                    } else {
-                        for (i, c) in self.draft.criteria.iter_mut().enumerate() {
-                            if Self::criterion_ui(ui, i, c, l) { remove.push(i); }
-                        }
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.search_advanced, false, l.text("Suchmaske", "Search form"));
+                    ui.selectable_value(&mut self.search_advanced, true, l.text("Erweitert", "Advanced"));
+                    if self.search_advanced {
+                        ui.label(l.text("Verknüpfung:", "Match:"));
+                        ui.selectable_value(&mut self.draft.any, false, l.text("UND", "AND"));
+                        ui.selectable_value(&mut self.draft.any, true, l.text("ODER", "OR"));
+                    } else if self.draft.any {
+                        ui.small(l.text("ODER-Verknüpfung aktiv", "OR matching active"));
                     }
                 });
-                for i in remove.into_iter().rev() { self.draft.criteria.remove(i); }
-                if ui.link(l.text("+ Kriterium hinzufügen", "+ Add criterion")).clicked() {
-                    self.draft.criteria.push(Criterion::new(Field::Patient, ""));
-                }
-                ui.small(l.text("Demo: heute = 04.12.2026; Datum auch als JJJJ-MM-TT.", "Demo: today = 2026-12-04; dates also as YYYY-MM-DD."));
+                let mut enter = false;
+                egui::ScrollArea::vertical().id_salt("criteria_editor")
+                    .max_height((ui.available_height() * 0.45).clamp(100.0, 330.0)).show(ui, |ui| {
+                    if self.search_advanced {
+                        let mut remove = Vec::new();
+                        for (i, criterion) in self.draft.criteria.iter_mut().enumerate() {
+                            if Self::criterion_ui(ui, i, criterion, l) { remove.push(i); }
+                        }
+                        for i in remove.into_iter().rev() { self.draft.criteria.remove(i); }
+                        if ui.link(l.text("+ Kriterium hinzufügen", "+ Add criterion")).clicked() {
+                            self.draft.criteria.push(Criterion::new(Field::Patient, ""));
+                        }
+                    } else {
+                        let columns = if ui.available_width() >= 900.0 { 3 }
+                            else if ui.available_width() >= 520.0 { 2 } else { 1 };
+                        let fields = self.library.search_fields.clone();
+                        for chunk in fields.chunks(columns) {
+                            ui.columns(columns, |uis| {
+                                for (i, &field) in chunk.iter().enumerate() {
+                                    enter |= quick_field(&mut uis[i], &mut self.draft, field, l, locale);
+                                }
+                            });
+                        }
+                        let hidden = self.draft.criteria.iter().filter(|c| !c.value.trim().is_empty()
+                            && !fields.contains(&c.field)).count();
+                        if hidden > 0 {
+                            ui.small(format!("{}: {hidden}", l.text("Weitere aktive Kriterien (Erweitert)", "Additional active criteria (Advanced)")));
+                        }
+                    }
+                    ui.small(l.text("Synthetische Daten: heute = 04.12.2026. Datum als ISO oder TT.MM.JJJJ.",
+                        "Synthetic data: today = 2026-12-04. Enter ISO or MM/DD/YYYY dates."));
+                });
+                if enter { self.search(); }
             }
         });
+    }
+
+    fn search_config_window(&mut self, ctx: &egui::Context, l: Language) {
+        let Some(mut fields) = self.search_config.take() else { return; };
+        let mut save = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::unique("search_field_config")).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 48.0).clamp(260.0, 460.0));
+            ui.heading(l.text("Suchfelder konfigurieren", "Configure search fields"));
+            ui.small(l.text("Felder einblenden und Reihenfolge festlegen. Aktive Filter bleiben erhalten.",
+                "Choose visible fields and their order. Active filters are retained."));
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt("search_field_options")
+                .max_height((ctx.content_rect().height() - 180.0).clamp(100.0, 420.0)).show(ui, |ui| {
+                let mut ordered = fields.clone();
+                ordered.extend(Field::ALL.into_iter().filter(|f| !fields.contains(f)));
+                for field in ordered {
+                    ui.push_id(field.label(Language::English), |ui| {
+                        ui.horizontal(|ui| {
+                            let mut visible = fields.contains(&field);
+                            if ui.checkbox(&mut visible, field.label(l)).changed() {
+                                if visible { fields.push(field); } else { fields.retain(|f| *f != field); }
+                            }
+                            if let Some(i) = fields.iter().position(|f| *f == field) {
+                                if ui.add_enabled(i > 0, egui::Button::new("↑")).clicked() { fields.swap(i, i - 1); }
+                                if ui.add_enabled(i + 1 < fields.len(), egui::Button::new("↓")).clicked() { fields.swap(i, i + 1); }
+                            }
+                        });
+                    });
+                }
+            });
+            if ui.button(l.text("Standard wiederherstellen", "Restore defaults")).clicked() {
+                fields = default_search_fields();
+            }
+            ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                save = ui.add_enabled(!fields.is_empty(), egui::Button::new(l.text("Speichern", "Save"))).clicked();
+                cancel = ui.button(l.text("Abbrechen", "Cancel")).clicked();
+            });
+        });
+        if cancel || modal.should_close() { return; }
+        if save {
+            let mut library = self.library.clone();
+            library.search_fields = fields.clone();
+            match self.commit(library) {
+                Ok(()) => return,
+                Err(e) => self.notice = e,
+            }
+        }
+        self.search_config = Some(fields);
     }
 
     fn table(&mut self, ui: &mut egui::Ui, l: Language) {
@@ -1325,7 +1575,7 @@ impl Worklist {
                     let (hover_pointer, now, pressed) = ui.input(|input| (
                         input.pointer.hover_pos(), input.time, input.pointer.any_down()));
                     let tooltip_style = TooltipStyle { locale, font: small_font, dark, link };
-                    if let Some(pos) = hover_pointer.filter(|_| !pressed && self.dialog.is_none() && self.column_drag.is_none()) {
+                    if let Some(pos) = hover_pointer.filter(|_| !pressed && self.dialog.is_none() && self.search_config.is_none() && self.delete_target.is_none() && self.column_drag.is_none()) {
                         let retained = self.patient_hover.as_ref().and_then(|hover| {
                             hover_bands.iter().find(|(i, _)| {
                                 let patient_id = &groups[*i].patient.patient_id;
@@ -1418,12 +1668,7 @@ impl Worklist {
                 ui.heading(heading);
                 if let Some(index) = self.active {
                     if let Some(favorite) = self.filter_at(index).map(|f| f.favorite) {
-                        let star = if favorite { "★" } else { "☆" };
-                        let color = if favorite {
-                            if ui.visuals().dark_mode { egui::Color32::from_rgb(240,185,52) } else { egui::Color32::from_rgb(168,111,0) }
-                        } else { ui.visuals().text_color() };
-                        if ui.add(egui::Button::new(egui::RichText::new(star).color(color)).frame(false))
-                            .on_hover_text(if favorite { l.text("Aus Favoriten entfernen", "Remove from favorites") }
+                        if icons::favorite_button(ui, favorite)                            .on_hover_text(if favorite { l.text("Aus Favoriten entfernen", "Remove from favorites") }
                                 else { l.text("Zu Favoriten hinzufügen", "Add to favorites") }).clicked() {
                             if let Err(e) = self.toggle_favorite(index, l) { self.notice = e; }
                         }
@@ -1446,6 +1691,7 @@ impl Worklist {
         });
         self.save_window(ui.ctx(), l);
         self.delete_window(ui.ctx(), l);
+        self.search_config_window(ui.ctx(), l);
     }
     fn save_window(&mut self, ctx: &egui::Context, l: Language) {
         let Some(mut d) = self.dialog.take() else { return; };
@@ -2012,6 +2258,38 @@ mod tests{
         assert!(!state.draft.favorite && !state.applied.favorite);
         assert!(state.delete_worklist((0, 0), Language::German).is_err());
         assert_eq!(state.library.groups[0].filters.len(), 3);
+    }
+
+    #[test]
+    fn configurable_search_fields_and_synthetic_metadata() {
+        let rows = demo_studies();
+        let mut filter = Filter::default();
+        set_quick_value(&mut filter, Field::NameOrPid, "TEST-04".into());
+        assert_eq!(rows.iter().filter(|s| s.accepts(&filter)).count(), 3);
+        set_quick_value(&mut filter, Field::Date, "04.12.2026".into());
+        assert_eq!(rows.iter().filter(|s| s.accepts(&filter)).count(), 2);
+        set_quick_value(&mut filter, Field::Archive, "RAD Archiv".into());
+        set_quick_value(&mut filter, Field::SourceAet, "DEMO_CT".into());
+        set_quick_value(&mut filter, Field::Issuer, "DEMO".into());
+        assert_eq!(rows.iter().filter(|s| s.accepts(&filter)).count(), 2);
+        set_quick_value(&mut filter, Field::StudyUid, rows[3].study_uid.clone());
+        assert_eq!(rows.iter().filter(|s| s.accepts(&filter)).count(), 1);
+        set_quick_value(&mut filter, Field::Status, "pending".into());
+        assert_eq!(rows.iter().filter(|s| s.accepts(&filter)).count(), 0);
+        assert_eq!(normalize_date_input("12/04/2026"), "2026-12-04");
+        let mut fields = vec![Field::Archive, Field::NameOrPid, Field::Archive];
+        normalize_search_fields(&mut fields);
+        assert_eq!(fields, vec![Field::Archive, Field::NameOrPid]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("worklists.json");
+        let mut state = Worklist::new(Some(path.clone()));
+        let mut library = state.library.clone();
+        library.search_fields = fields.clone();
+        state.commit(library).unwrap();
+        assert_eq!(load_library(&path).unwrap().search_fields, fields);
+        assert_eq!(state.matching_rows().count(), 6);
+        let old: Library = serde_json::from_str(r#"{"groups":[]}"#).unwrap();
+        assert_eq!(old.search_fields, default_search_fields());
     }
 
     #[test]

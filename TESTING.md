@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.22 grouped favorites and configurable search
+
+Regression coverage: combined name/PID, synthetic issuer/UID/AET/archive/status filters, date normalization, search-field deduplication and persistence, legacy configuration defaults. Manual acceptance pending: vector stars in header, sidebar and menu in both themes; favorite group expansion and count; responsive 1/2/3-column form, calendar and dropdowns, hidden criteria indicator, advanced mode, field visibility/reordering and cancellation, restart persistence and unchanged worklist table. Dates and archive metadata synthetic only. CI and CodeQL pending.
+
 ## v0.1.21 favorites and worklist management
 
 Tests cover persistent favorite toggles without losing unsaved criteria or selected studies, duplicate/edit/move/delete behavior, active index adjustment, and failure atomicity. Manual acceptance pending: New search above collapsible Favorites, no Worklist/All studies shortcuts, hover/right-click menus only on saved sidebar lists, move pointer into popup and leave, click favorite/remove from either section or title star, edit/duplicate/delete with confirmation and cancel, restart persistence, Objects column and unchanged badge tooltip, both languages/themes. CI and CodeQL pending.

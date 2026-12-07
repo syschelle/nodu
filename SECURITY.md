@@ -39,3 +39,5 @@ Version 0.1.19 changes patient icon tint only; no new dependencies, storage or n
 Version 0.1.20 adds an optional local worklist description field and modal editing of synthetic filter definitions. Existing atomic persistence and malformed-file protection are retained. The UI continues to warn against entering real patient data. No new dependencies or network access.
 
 Version 0.1.21 adds local management of synthetic worklist definitions only. Deletion requires confirmation and does not delete studies or patient data. Atomic persistence and malformed-file protection are retained. No new dependencies or network access.
+
+Version 0.1.22 adds local search-field preferences and synthetic metadata only. No live archive discovery, real patient data, network requests or new dependencies. Existing atomic persistence and malformed-file protection retained.
