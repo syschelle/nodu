@@ -1,9 +1,5 @@
 # Testing
 
-## v0.1.24 fresh Windows build
-
-Repeat workspace tests, Clippy, CodeQL, Windows release compilation and executable checksum generation. Manual acceptance pending: extract the new artifact, start nodu on Windows 11, verify the main window opens and existing worklists/preferences are retained. The cause of the reported v0.1.23 launch failure is not established; compilation alone does not establish launch success. No application code changes.
-
 ## v0.1.23 favorite headings
 
 Manual acceptance pending: the Favorites heading and every favorite group name have no numeric suffix, in both languages and themes. Individual favorite and regular worklist labels retain their matching study counts, including zero. Add/remove a favorite and confirm empty groups remain hidden. Existing result-count regression tests remain applicable. CI and CodeQL pending.
