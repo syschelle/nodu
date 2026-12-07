@@ -43,3 +43,5 @@ Version 0.1.21 adds local management of synthetic worklist definitions only. Del
 Version 0.1.22 adds local search-field preferences and synthetic metadata only. No live archive discovery, real patient data, network requests or new dependencies. Existing atomic persistence and malformed-file protection retained.
 
 Version 0.1.23 changes sidebar heading labels only. No new dependencies, storage or network behavior.
+
+Version 0.1.24 is a rebuild without application code, dependency, storage or network changes.
