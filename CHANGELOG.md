@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.22 – grouped favorites and configurable search form (unreleased)
+
+- Replace unsupported star glyphs with native vector icons.
+- Mirror original group names in collapsible favorite groups, omitting empty groups.
+- Add responsive configurable search form with calendar controls, neutral synthetic archive choices and metadata filters.
+- Save visible fields and their order; retain advanced AND/OR criteria and existing filters.
+- Add search and persistence regression tests.
+
+CI and visual validation pending.
+
 ## 0.1.21 – favorites and worklist management (unreleased)
 
 - Move New search to the top, then collapsible Favorites; remove redundant Worklist and All studies navigation entries.

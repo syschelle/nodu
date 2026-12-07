@@ -44,15 +44,37 @@ pub fn connection_dot(ui: &mut Ui, connected: bool, connecting: bool) -> Respons
     response
 }
 
-pub fn favorite_star(ui: &mut Ui) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+// Native vector stars do not depend on the platform's installed font glyphs.
+pub fn paint_favorite(ui: &Ui, rect: Rect, favorite: bool) {
+    let center = rect.center();
+    let radius = (rect.width().min(rect.height()) * 0.43).min(9.0);
     let vertices: Vec<_> = (0_usize..10).map(|i| {
         let angle = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
-        let r = if i.is_multiple_of(2) {6.1} else {2.7};
-        rect.center() + Vec2::new(angle.cos(),angle.sin()) * r
+        let r = if i.is_multiple_of(2) { radius } else { radius * 0.44 };
+        center + Vec2::new(angle.cos(),angle.sin()) * r
     }).collect();
-    let color = if ui.visuals().dark_mode { Color32::from_rgb(240,185,52) } else { Color32::from_rgb(168,111,0) };
-    ui.painter().add(Shape::closed_line(vertices, Stroke::new(1.7,color)));
+    let color = if favorite {
+        if ui.visuals().dark_mode { Color32::from_rgb(240,185,52) } else { Color32::from_rgb(168,111,0) }
+    } else { ui.visuals().text_color() };
+    if favorite {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(center, color);
+        for &vertex in &vertices { mesh.colored_vertex(vertex, color); }
+        for i in 0..10_u32 { mesh.add_triangle(0, i + 1, (i + 1) % 10 + 1); }
+        ui.painter().add(Shape::mesh(mesh));
+    }
+    ui.painter().add(Shape::closed_line(vertices, Stroke::new(1.25,color)));
+}
+
+pub fn favorite_star(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+    paint_favorite(ui, rect, true);
+}
+
+pub fn favorite_button(ui: &mut Ui, favorite: bool) -> Response {
+    let response = ui.add_sized([22.0, 22.0], egui::Button::new("").frame(false));
+    paint_favorite(ui, response.rect, favorite);
+    response
 }
 
 // Each icon is rasterized once as a union of rounded strokes. A single alpha mask
