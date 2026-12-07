@@ -1,12 +1,5 @@
 # Changelog
 
-## 0.1.24 – fresh Windows build (unreleased)
-
-- Rebuild the v0.1.23 application under a new version and release tag.
-- No UI, feature, configuration or dependency changes.
-- Windows launch verification pending; no confirmed runtime fix.
-
-
 ## 0.1.23 – favorite result counts (unreleased)
 
 - Remove favorite-list counts from Favorites and favorite group headings.
