@@ -931,10 +931,13 @@ impl Worklist {
         if self.collapsed { return; }
         let menu_enabled = self.dialog.is_none() && self.delete_target.is_none();
         if !menu_enabled { self.list_hover = None; }
+        // Keep hover state separate while iterating the immutable saved library.
+        // Commit list actions only after rendering all list entries.
+        let mut list_hover = self.list_hover.take();
         egui::ScrollArea::vertical().show(ui, |ui| {
             if primary_button(ui, l.text("⌕  Neue Suche", "⌕  New search"), ui.available_width()).clicked() {
                 self.blank(false);
-                self.list_hover = None;
+                list_hover = None;
             }
             ui.separator();
             let mut choice = None;
@@ -951,7 +954,7 @@ impl Worklist {
                                 let response = ui.selectable_label(self.active == Some((i, j)), counted_label(&f.name, self.count(f)));
                                 if response.clicked() { choice = Some((i, j)); }
                                 if menu_enabled {
-                                    if let Some(a) = list_menu(&response, ListKey { favorite_section: true, index: (i, j) }, f.favorite, &mut self.list_hover, l) {
+                                    if let Some(a) = list_menu(&response, ListKey { favorite_section: true, index: (i, j) }, f.favorite, &mut list_hover, l) {
                                         action = Some(((i, j), a));
                                     }
                                 }
@@ -974,7 +977,7 @@ impl Worklist {
                             let response = ui.selectable_label(self.active == Some((i, j)), counted_label(&f.name, self.count(f)));
                             if response.clicked() { choice = Some((i, j)); }
                             if menu_enabled {
-                                if let Some(a) = list_menu(&response, ListKey { favorite_section: false, index: (i, j) }, f.favorite, &mut self.list_hover, l) {
+                                if let Some(a) = list_menu(&response, ListKey { favorite_section: false, index: (i, j) }, f.favorite, &mut list_hover, l) {
                                     action = Some(((i, j), a));
                                 }
                             }
@@ -988,6 +991,7 @@ impl Worklist {
             if ui.selectable_label(self.demo, counted_label(l.text("Fallbesprechung", "Case review"), self.demo_count())).clicked() {
                 self.blank(true);
             }
+            self.list_hover = list_hover.take();
             if let Some(index) = choice { self.open_filter(index); }
             if let Some((index, action)) = action { self.start_list_action(index, action, l); }
         });
