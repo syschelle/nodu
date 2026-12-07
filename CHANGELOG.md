@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.19 – matching patient icon color (unreleased)
+
+- Use the same theme-specific blue for patient sex symbols, study glyphs and expand/collapse arrows.
+- Preserve symbol geometry, size, position and antialiased mask.
+
+CI and visual validation pending.
+
 ## 0.1.18 – compact hierarchical worklist (unreleased)
 
 - Shared patient/study name column, single-line patient demographics, inline patient ID and study count.

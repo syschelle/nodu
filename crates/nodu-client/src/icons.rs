@@ -150,8 +150,8 @@ pub fn sex_watermark(ui: &Ui, cell: Rect, sex: &str) {
     let size = (cell.height() - 8.0).min(cell.width() - 8.0).clamp(0.0,32.0);
     if size < 12.0 { return; }
     let rect = Rect::from_center_size(Pos2::new(cell.right() - size*0.65,cell.center().y),Vec2::splat(size));
-    let gray = if ui.visuals().dark_mode { 210 } else { 35 };
-    let tint = Color32::from_rgba_unmultiplied(gray,gray,gray,60);
+    // Match the study glyph and expand/collapse arrow exactly, in either theme.
+    let tint = ui.visuals().hyperlink_color;
     let texture = symbol_texture(ui.ctx(),SexSymbol::from_code(sex));
     ui.painter().with_clip_rect(cell).image(texture.id(),rect,
         Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),tint);

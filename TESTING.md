@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.19 patient icon color
+
+Manual visual acceptance pending: compare patient sex symbols with the study glyph and expand/collapse arrow in both Dark and Light Mode. All use the same theme hyperlink color; existing symbol mask geometry tests remain unchanged. No other layout or behavior changes. CI and CodeQL pending.
+
 ## v0.1.18 compact hierarchy
 
 Regression coverage: synthetic series/instance counts, chronological combined date/time sorting, numeric count sorting, compact row height, old 11-column layout migration preserving filters and theme, new nine-column resizing/reordering and FullHD sizing. Manual Windows acceptance pending: check patient demographics and ID inline, child description and checkbox indentation, uniform study background, full blue patient bands, series/instance badges, status column, tooltip, both themes, FullHD at 100%/125%, column customization and scrolling. CI/CodeQL pending. All counters and patients are synthetic.
