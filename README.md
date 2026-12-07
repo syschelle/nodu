@@ -76,3 +76,5 @@ Version 0.1.17 explicitly left-aligns study descriptions in collapsed-patient to
 Version 0.1.18 uses a compact patient/study hierarchy: shared name column, indented study selection and study icon, inline patient demographics/ID, combined regional study date and time, and synthetic series/instance counters. Status and collapsed-patient tooltip are retained. The old 11-column layout resets to the new nine-column layout on upgrade; saved filters, groups and theme/language preferences are preserved. New column preferences remain adjustable.
 
 Version 0.1.19 uses the same theme-specific blue for patient sex symbols as for the study glyph and expand/collapse arrow. The existing symbol shape, size and antialiased mask remain unchanged.
+
+Version 0.1.20: the Worklists plus button opens a modal to create a named worklist in an existing group or create a group and worklist together. Optional descriptions, favorite flag, copied/editable current search criteria and free text are supported. Cancel does not change the active search or persisted library. The fixed demo-list section remains separate. Existing filters without descriptions remain compatible.

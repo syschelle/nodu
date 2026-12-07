@@ -46,6 +46,8 @@ impl Criterion {
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
 struct Filter {
     name: String,
+    #[serde(default)]
+    description: String,
     criteria: Vec<Criterion>,
     any: bool,
     query: String,
@@ -664,7 +666,13 @@ fn primary_button(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
         .fill(icons::ACTION_BLUE))
 }
 
-struct SaveDialog { group_only: bool, name: String, group: Option<usize>, new_group: String, favorite: bool, error: String }
+struct SaveDialog {
+    create_new: bool,
+    filter: Filter,
+    group: Option<usize>,
+    new_group: String,
+    error: String,
+}
 
 pub struct Worklist {
     library: Library, path: Option<PathBuf>, load_error: bool, notice: String,
@@ -717,10 +725,21 @@ impl Worklist {
     fn blank(&mut self,demo:bool) {
         self.active=None; self.demo=demo; self.criteria_open = !demo; self.draft=Filter::default(); self.search();
     }
-    fn begin_save(&mut self,group_only:bool) {
-        self.dialog=Some(SaveDialog{group_only,name:if group_only {String::new()}else{self.draft.name.clone()},
-            group:if group_only{None}else{self.active.map(|x|x.0).or((!self.library.groups.is_empty()).then_some(0))},
-            new_group:String::new(),favorite:self.draft.favorite,error:String::new()});
+    fn begin_save(&mut self, create_new: bool) {
+        // Work on an independent copy: cancellation never changes active filters or groups.
+        let mut filter = self.draft.clone();
+        if create_new {
+            filter.name.clear();
+            filter.description.clear();
+            filter.favorite = false;
+            filter.criteria.retain(|criterion| !criterion.value.trim().is_empty());
+        }
+        self.patient_hover = None;
+        self.dialog = Some(SaveDialog {
+            create_new, filter,
+            group: self.active.map(|x| x.0).or((!self.library.groups.is_empty()).then_some(0)),
+            new_group: String::new(), error: String::new(),
+        });
     }
     fn sidebar(&mut self,ui:&mut egui::Ui,l:Language) {
         if ui.button(if self.collapsed {"»"}else{"«"}).on_hover_text(l.text("Seitenleiste umschalten","Toggle sidebar")).clicked(){self.collapsed= !self.collapsed;}
@@ -734,14 +753,14 @@ impl Worklist {
             ui.separator();
             ui.horizontal(|ui|{
                 ui.strong(l.text("Arbeitslisten","Worklists"));
-                if ui.small_button("+").on_hover_text(l.text("Neue Gruppe","New group")).clicked(){self.begin_save(true);}
+                if ui.small_button("+").on_hover_text(l.text("Neue Arbeitsliste","New worklist")).clicked(){self.begin_save(true);}
             });
             let mut choice=None;
             for (i,g) in self.library.groups.iter().enumerate(){
                 egui::CollapsingHeader::new(&g.name).id_salt(("group",i)).default_open(true).show(ui,|ui|{
                     for (j,f) in g.filters.iter().enumerate(){
                         let text=counted_label(&f.name, self.count(f));
-                        if ui.selectable_label(self.active==Some((i,j)),text).on_hover_text(&f.name).clicked(){choice=Some((i,j));}
+                        if ui.selectable_label(self.active==Some((i,j)),text).on_hover_text(if f.description.trim().is_empty() { &f.name } else { &f.description }).clicked(){choice=Some((i,j));}
                     }
                     if g.filters.is_empty(){ui.small(l.text("Keine Filter","No filters"));}
                 });
@@ -1196,53 +1215,129 @@ impl Worklist {
         });
         self.save_window(ui.ctx(), l);
     }
-    fn save_window(&mut self,ctx:&egui::Context,l:Language){
-        let Some(mut d)=self.dialog.take()else{return;};
-        let mut open=true;let mut save=false;let mut cancel=false;
-        egui::Window::new(if d.group_only{l.text("Neue Filtergruppe","New filter group")}else{l.text("Filter speichern","Save filter")})
-            .id(egui::Id::unique("save_filter")).open(&mut open).collapsible(false).resizable(false).show(ctx,|ui|{
-                ui.set_min_width(340.0);
-                if !d.group_only{ui.label(l.text("Filtername","Filter name"));ui.text_edit_singleline(&mut d.name);
-                    ui.label(l.text("Gruppe","Group"));
-                    let label=d.group.and_then(|i|self.library.groups.get(i)).map(|g|g.name.as_str()).unwrap_or(l.text("Neue Gruppe","New group"));
-                    egui::ComboBox::from_id_salt("save_group").selected_text(label).show_ui(ui,|ui|{
-                        for (i,g) in self.library.groups.iter().enumerate(){ui.selectable_value(&mut d.group,Some(i),&g.name);}
-                        ui.selectable_value(&mut d.group,None,l.text("+ Neue Gruppe","+ New group"));
-                    });
-                    ui.checkbox(&mut d.favorite,l.text("Als Favorit anzeigen","Show as favorite"));
-                }
-                if d.group.is_none(){ui.label(l.text("Gruppenname","Group name"));ui.text_edit_singleline(&mut d.new_group);}
-                ui.small(l.text("Nur synthetische Testdaten eingeben. Lokale Speicherung.","Enter synthetic test data only. Stored locally."));
-                if !d.error.is_empty(){ui.colored_label(ui.visuals().error_fg_color,&d.error);}
-                ui.horizontal(|ui|{save=ui.button(l.text("Speichern","Save")).clicked();cancel=ui.button(l.text("Abbrechen","Cancel")).clicked();});
+    fn save_window(&mut self, ctx: &egui::Context, l: Language) {
+        let Some(mut d) = self.dialog.take() else { return; };
+        let mut save = false;
+        let mut cancel = false;
+        let title = if d.create_new { l.text("Neue Arbeitsliste", "New worklist") }
+            else { l.text("Filter speichern", "Save filter") };
+        let modal = egui::Modal::new(egui::Id::unique("save_worklist")).show(ctx, |ui| {
+            let width = (ctx.content_rect().width() - 48.0).clamp(280.0, 620.0);
+            ui.set_width(width);
+            ui.horizontal(|ui| {
+                ui.heading(title);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    cancel = ui.button("×").on_hover_text(l.text("Schließen", "Close")).clicked();
+                });
             });
-        if cancel||!open{return;}
-        if save{
-            match self.save_dialog(&d,l){
-                Ok(())=>return,
-                Err(e)=>d.error=e,
+            ui.label(l.text("Arbeitsliste anlegen und einer Gruppe zuordnen.",
+                "Save a worklist and assign it to a group."));
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt("worklist_dialog_fields")
+                .max_height((ctx.content_rect().height() - 180.0).max(100.0))
+                .auto_shrink([false, true]).show(ui, |ui| {
+                ui.label(l.text("Gruppenzuordnung *", "Group *"));
+                let label = d.group.and_then(|i| self.library.groups.get(i))
+                    .map(|g| g.name.as_str()).unwrap_or(l.text("+ Neue Gruppe anlegen …", "+ Create new group …"));
+                egui::ComboBox::from_id_salt("save_group").width((ui.available_width() - 24.0).max(100.0))
+                    .selected_text(label).show_ui(ui, |ui| {
+                        for (i, g) in self.library.groups.iter().enumerate() {
+                            ui.selectable_value(&mut d.group, Some(i), &g.name);
+                        }
+                        ui.separator();
+                        ui.selectable_value(&mut d.group, None, l.text("+ Neue Gruppe anlegen …", "+ Create new group …"));
+                    });
+                if d.group.is_none() {
+                    ui.label(l.text("Gruppenname *", "Group name *"));
+                    ui.add(egui::TextEdit::singleline(&mut d.new_group).desired_width(f32::INFINITY));
+                }
+                ui.label(l.text("Name der Arbeitsliste *", "Worklist name *"));
+                ui.add(egui::TextEdit::singleline(&mut d.filter.name).desired_width(f32::INFINITY));
+                ui.label(l.text("Beschreibung", "Description"));
+                ui.add(egui::TextEdit::multiline(&mut d.filter.description)
+                    .desired_rows(2).desired_width(f32::INFINITY));
+                ui.checkbox(&mut d.filter.favorite, l.text("Als Favorit anzeigen", "Show as favorite"));
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.strong(l.text("Suchkriterien", "Search criteria"));
+                    ui.selectable_value(&mut d.filter.any, false, l.text("UND", "AND"));
+                    ui.selectable_value(&mut d.filter.any, true, l.text("ODER", "OR"));
+                });
+                let mut remove = Vec::new();
+                for (i, criterion) in d.filter.criteria.iter_mut().enumerate() {
+                    if Self::criterion_ui(ui, i, criterion, l) { remove.push(i); }
+                }
+                for i in remove.into_iter().rev() { d.filter.criteria.remove(i); }
+                if ui.button(l.text("+ Filter hinzufügen", "+ Add filter")).clicked() {
+                    d.filter.criteria.push(Criterion::new(Field::Patient, ""));
+                }
+                ui.label(l.text("Freitextsuche", "Free text search"));
+                ui.add(egui::TextEdit::singleline(&mut d.filter.query)
+                    .hint_text(l.text("Patient, ID, Accession …", "Patient, ID, accession …"))
+                    .desired_width(f32::INFINITY));
+                ui.small(l.text("Nur synthetische Testdaten eingeben. Lokale Speicherung.",
+                    "Enter synthetic test data only. Stored locally."));
+            });
+            if !d.error.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, &d.error);
+            }
+            ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                save = primary_button(ui, if d.create_new { l.text("Erstellen", "Create") }
+                    else { l.text("Speichern", "Save") }, 105.0).clicked();
+                cancel |= ui.button(l.text("Abbrechen", "Cancel")).clicked();
+            });
+        });
+        if cancel || modal.should_close() { return; }
+        if save {
+            match self.save_dialog(&d, l) {
+                Ok(()) => return,
+                Err(e) => d.error = e,
             }
         }
-        self.dialog=Some(d);
+        self.dialog = Some(d);
     }
-    fn save_dialog(&mut self,d:&SaveDialog,l:Language)->Result<(),String>{
-        let name=d.name.trim();let new_group=d.new_group.trim();
-        if (!d.group_only&&name.is_empty())||(d.group.is_none()&&new_group.is_empty()){
-            return Err(l.text("Bitte einen Namen eingeben.","Please enter a name.").into());
+
+    fn save_dialog(&mut self, d: &SaveDialog, l: Language) -> Result<(), String> {
+        let name = d.filter.name.trim();
+        let new_group = d.new_group.trim();
+        if name.is_empty() || (d.group.is_none() && new_group.is_empty()) {
+            return Err(l.text("Bitte alle Pflichtfelder ausfüllen.", "Please complete all required fields.").into());
         }
-        let mut library=self.library.clone();
-        let i=if let Some(i)=d.group{i}else{
-            if library.groups.iter().any(|g|g.name.eq_ignore_ascii_case(new_group)){return Err(l.text("Gruppe existiert bereits.","Group already exists.").into());}
-            library.groups.push(Group{name:new_group.into(),filters:Vec::new()});library.groups.len()-1
+        let mut library = self.library.clone();
+        let i = if let Some(i) = d.group {
+            if i >= library.groups.len() {
+                return Err(l.text("Gruppe nicht gefunden.", "Group not found.").into());
+            }
+            i
+        } else {
+            if library.groups.iter().any(|g| g.name.to_lowercase() == new_group.to_lowercase()) {
+                return Err(l.text("Gruppe existiert bereits.", "Group already exists.").into());
+            }
+            library.groups.push(Group { name: new_group.into(), filters: Vec::new() });
+            library.groups.len() - 1
         };
-        if d.group_only{self.commit(library)?;self.notice=l.text("Gruppe gespeichert","Group saved").into();return Ok(());}
-        let group=&mut library.groups[i];
-        let existing=group.filters.iter().position(|f|f.name.eq_ignore_ascii_case(name));
-        if existing.is_some_and(|j|self.active!=Some((i,j))){return Err(l.text("Filtername in dieser Gruppe bereits vorhanden.","Filter name already exists in this group.").into());}
-        let mut filter=self.draft.clone();filter.name=name.into();filter.favorite=d.favorite;
-        let j=if let Some(j)=existing{group.filters[j]=filter;j}else{group.filters.push(filter);group.filters.len()-1};
+        let group = &mut library.groups[i];
+        let existing = group.filters.iter().position(|f| f.name.to_lowercase() == name.to_lowercase());
+        if existing.is_some_and(|j| d.create_new || self.active != Some((i, j))) {
+            return Err(l.text("Arbeitslistenname in dieser Gruppe bereits vorhanden.",
+                "Worklist name already exists in this group.").into());
+        }
+        let mut filter = d.filter.clone();
+        filter.name = name.into();
+        filter.description = filter.description.trim().to_owned();
+        let j = if let Some(j) = existing {
+            group.filters[j] = filter;
+            j
+        } else {
+            group.filters.push(filter);
+            group.filters.len() - 1
+        };
+        // One atomic persistence operation for the group and worklist.
         self.commit(library)?;
-        self.open_filter((i,j));self.notice=l.text("Filter lokal gespeichert","Filter saved locally").into();Ok(())
+        self.open_filter((i, j));
+        self.notice = l.text("Arbeitsliste lokal gespeichert", "Worklist saved locally").into();
+        Ok(())
     }
 }
 
@@ -1572,6 +1667,62 @@ mod tests{
         f.any=true;assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),8);
         f.query="TEST-04".into();assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),3);
     }
+    #[test]
+    fn new_worklist_dialog_creates_in_existing_or_new_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("worklists.json");
+        let mut state = Worklist::new(Some(path.clone()));
+        let original = state.draft.clone();
+        state.begin_save(true);
+        let mut dialog = state.dialog.take().unwrap();
+        assert_eq!(dialog.group, Some(0));
+        assert!(dialog.filter.name.is_empty());
+        assert_eq!(dialog.filter.criteria.len(), 2);
+        // Dropping the dialog (cancel) never changes current filters or writes the library.
+        assert_eq!(state.draft, original);
+        assert!(!path.exists());
+        dialog.filter.name = "CT Test".into();
+        dialog.filter.description = "Synthetic example".into();
+        dialog.filter.favorite = true;
+        state.save_dialog(&dialog, Language::English).unwrap();
+        assert_eq!(state.active, Some((0, 3)));
+        assert_eq!(state.matching_rows().count(), 6);
+        assert_eq!(state.library.groups[0].filters[3].description, "Synthetic example");
+        assert!(state.library.groups[0].filters[3].favorite);
+        assert!(state.save_dialog(&dialog, Language::English).is_err());
+        dialog.group = None;
+        dialog.new_group = "RADIOLOGIE".into();
+        assert!(state.save_dialog(&dialog, Language::English).is_err());
+        dialog.new_group = "New group".into();
+        state.save_dialog(&dialog, Language::English).unwrap();
+        let loaded = load_library(&path).unwrap();
+        assert_eq!(loaded.groups.len(), 4);
+        assert_eq!(loaded.groups[3].name, "New group");
+        assert_eq!(loaded.groups[3].filters[0].name, "CT Test");
+        assert_eq!(loaded.groups[3].filters[0].description, "Synthetic example");
+        assert_eq!(state.active, Some((3, 0)));
+    }
+
+    #[test]
+    fn worklist_dialog_validation_does_not_mutate_library() {
+        let mut state = Worklist::new(None);
+        state.begin_save(true);
+        let mut dialog = state.dialog.take().unwrap();
+        dialog.group = None;
+        assert!(state.save_dialog(&dialog, Language::German).is_err());
+        dialog.filter.name = "New worklist".into();
+        dialog.new_group = "New group".into();
+        assert!(state.save_dialog(&dialog, Language::German).is_err());
+        assert_eq!(state.library.groups.len(), 3);
+        assert_eq!(state.active, Some((0, 0)));
+    }
+
+    #[test]
+    fn old_filter_without_description_loads() {
+        let filter: Filter = serde_json::from_str(r#"{"name":"Old","criteria":[],"any":false,"query":"","favorite":false}"#).unwrap();
+        assert!(filter.description.is_empty());
+    }
+
     #[test]
     fn library_round_trip(){
         let dir=tempfile::tempdir().unwrap();let path=dir.path().join("worklists.json");

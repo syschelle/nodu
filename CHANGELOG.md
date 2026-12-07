@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.20 – new worklist dialog (unreleased)
+
+- Worklists plus button opens a modal for new worklists instead of creating an empty group.
+- Choose an existing group or create a new group together with the worklist; validate required and duplicate names.
+- Optional description, favorite, editable copied search criteria, AND/OR and free-text query.
+- Save atomically and open the new worklist; cancel leaves current state unchanged.
+- Preserve legacy filter files and keep fixed demo lists separate.
+
+CI and visual validation pending.
+
 ## 0.1.19 – matching patient icon color (unreleased)
 
 - Use the same theme-specific blue for patient sex symbols, study glyphs and expand/collapse arrows.
