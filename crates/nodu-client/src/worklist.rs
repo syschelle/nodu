@@ -2,7 +2,7 @@ use crate::{config::Language, icons};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, fs, io, io::Write, path::{Path, PathBuf}};
+use std::{collections::{BTreeMap, BTreeSet}, fs, io, io::Write, path::{Path, PathBuf}};
 
 const DEMO_TODAY: &str = "2026-12-04";
 const DEMO_YESTERDAY: &str = "2026-12-03";
@@ -104,7 +104,7 @@ fn save_library(path: &Path, library: &Library) -> io::Result<()> {
 
 #[derive(Clone)]
 struct Study {
-    patient: String, id: String, modality: &'static str, date: &'static str,
+    patient: String, patient_id: String, id: String, modality: &'static str, date: &'static str,
     time: &'static str, accession: String, description: &'static str,
     service: &'static str, physician: &'static str, location: &'static str,
     birth: String, sex: &'static str, status: usize,
@@ -112,7 +112,7 @@ struct Study {
 impl Study {
     fn value(&self, field: Field) -> &str {
         match field {
-            Field::Patient => &self.patient, Field::PatientId => &self.id, Field::Modality => self.modality,
+            Field::Patient => &self.patient, Field::PatientId => &self.patient_id, Field::Modality => self.modality,
             Field::Date => self.date, Field::Accession => &self.accession, Field::Service => self.service,
             Field::Physician => self.physician, Field::Location => self.location, Field::Description => self.description,
             Field::Birth => &self.birth, Field::Sex => self.sex,
@@ -140,17 +140,23 @@ fn demo_studies() -> Vec<Study> {
         ("MR",DEMO_TODAY,"08:35","MR Schädel","Neurologie","Dr. Demo C","Station N1"),
         ("CT",DEMO_TODAY,"09:02","CT Schädel","Notaufnahme","Dr. Demo A","Schockraum 1"),
         ("CR",DEMO_TODAY,"09:10","CR Thorax","Innere Medizin","Dr. Demo D","Station B2"),
-        ("CT",DEMO_TODAY,"09:18","CT Becken","Traumatologie","Dr. Demo B","Station T4"),
+        ("CT",DEMO_TODAY,"09:18","CT Halswirbelsäule mit multiplanarer Rekonstruktion","Traumatologie","Dr. Demo B","Station T4"),
         ("CT",DEMO_TODAY,"09:26","CT Abdomen","Innere Medizin","Dr. Demo D","Station B2"),
         ("MR",DEMO_TODAY,"09:34","MR Knie","Chirurgie","Dr. Demo B","Station C3"),
         ("CT",DEMO_TODAY,"09:41","CT Thorax","Notaufnahme","Dr. Demo A","Schockraum 2"),
         ("CR",DEMO_TODAY,"09:49","CR Hand","Notaufnahme","Dr. Demo A","Aufnahme 1"),
         ("CT",DEMO_YESTERDAY,"14:06","CT Lunge","Onkologie","Dr. Demo E","Station O2"),
         ("MR",DEMO_YESTERDAY,"15:22","MR Wirbelsäule","Neurologie","Dr. Demo C","Station N1"),
-    ].into_iter().enumerate().map(|(i,(modality,date,time,description,service,physician,location))| Study {
-        patient: format!("Demo, Patient {:02}",i+1), id: format!("TEST-{:02}",i+1),
-        modality,date,time,accession:format!("ACC-TEST-{:02}",i+1),description,service,physician,location,
-        birth:format!("1980-03-{:02}",i+10),sex:if i == 3 {"d"} else if i.is_multiple_of(2) {"w"} else {"m"},status:i%3
+    ].into_iter().enumerate().map(|(i,(modality,date,time,description,service,physician,location))| {
+        // Separate synthetic patient identity from the unique study key.
+        let patient = if matches!(i, 5 | 10) { 3 } else { i };
+        Study {
+            patient: format!("Demo, Patient {:02}",patient+1), patient_id: format!("TEST-{:02}",patient+1),
+            id: format!("STUDY-{:02}",i+1), modality,date,time,
+            accession:format!("ACC-TEST-{:02}",i+1),description,service,physician,location,
+            birth:format!("1980-03-{:02}",patient+10),
+            sex:if patient == 3 {"d"} else if patient.is_multiple_of(2) {"w"} else {"m"},status:i%3
+        }
     }).collect()
 }
 
@@ -179,8 +185,122 @@ fn age_on(birth: &str, reference: &str) -> Option<u32> {
     Some(ry - by - u32::from((rm, rd) < (bm, bd)))
 }
 
-fn display_birth(value: &str) -> String {
-    parse_date(value).map_or_else(|| "—".into(), |(y,m,d)| format!("{d:02}.{m:02}.{y:04}"))
+fn date_locale(value: Option<&str>, language: Language) -> chrono::Locale {
+    value.and_then(|s| {
+        let normalized = s.split('.').next().unwrap_or(s).replace('-', "_");
+        chrono::Locale::try_from(normalized.as_str()).ok()
+    }).filter(|locale| *locale != chrono::Locale::POSIX)
+      .unwrap_or(match language {
+        Language::German => chrono::Locale::de_DE,
+        Language::English => chrono::Locale::en_GB,
+    })
+}
+
+fn display_date(value: &str, locale: chrono::Locale) -> String {
+    parse_date(value).and_then(|(y,m,d)| chrono::NaiveDate::from_ymd_opt(y as i32,m,d))
+        .map_or_else(String::new, |date| {
+            if locale == chrono::Locale::de_DE { date.format("%d.%m.%Y").to_string() }
+            else { date.format_localized("%x", locale).to_string() }
+        })
+}
+
+struct PatientGroup<'a> {
+    patient: &'a Study,
+    studies: Vec<&'a Study>,
+}
+
+// Preserve the first occurrence of each patient in the already sorted result set.
+fn group_patients(rows: &[Study]) -> Vec<PatientGroup<'_>> {
+    let mut groups: Vec<PatientGroup<'_>> = Vec::new();
+    let mut indices = BTreeMap::new();
+    for study in rows {
+        let index = *indices.entry(study.patient_id.as_str()).or_insert_with(|| {
+            groups.push(PatientGroup { patient: study, studies: Vec::new() });
+            groups.len() - 1
+        });
+        groups[index].studies.push(study);
+    }
+    groups
+}
+
+#[derive(Clone, Copy)]
+enum VisibleRow<'a> { Patient(usize), Study(&'a Study) }
+
+fn visible_rows<'a>(groups: &[PatientGroup<'a>], collapsed: &BTreeSet<String>) -> Vec<VisibleRow<'a>> {
+    let mut result = Vec::new();
+    for (index, group) in groups.iter().enumerate() {
+        result.push(VisibleRow::Patient(index));
+        if !collapsed.contains(&group.patient.patient_id) {
+            result.extend(group.studies.iter().map(|&s| VisibleRow::Study(s)));
+        }
+    }
+    result
+}
+
+fn selection_state(studies: &[&Study], selected: &BTreeSet<String>) -> (bool, bool) {
+    let count = studies.iter().filter(|s| selected.contains(&s.id)).count();
+    (count != 0 && count == studies.len(), count != 0 && count < studies.len())
+}
+
+fn select_studies(studies: &[&Study], selected: &mut BTreeSet<String>, checked: bool) {
+    for s in studies {
+        if checked { selected.insert(s.id.clone()); } else { selected.remove(&s.id); }
+    }
+}
+
+fn patient_color(dark: bool) -> egui::Color32 {
+    if dark { egui::Color32::from_rgb(25, 50, 70) }
+    else { egui::Color32::from_rgb(211, 228, 244) }
+}
+
+fn study_status(s: &Study, l: Language, dark: bool, link: egui::Color32) -> (&'static str, egui::Color32) {
+    match s.status {
+        0 => (l.text("✓ Befundet", "✓ Reported"), if dark { egui::Color32::from_rgb(73,190,115) } else { egui::Color32::from_rgb(15,100,50) }),
+        1 => (l.text("◯ In Bearbeitung", "◯ In progress"), link),
+        _ => (l.text("◷ Ausstehend", "◷ Pending"), if dark { egui::Color32::from_rgb(185,190,198) } else { egui::Color32::from_rgb(64,72,84) }),
+    }
+}
+
+fn tooltip_widths(natural: [f32; 3], max_width: f32) -> [f32; 3] {
+    [natural[0], natural[1].min((max_width - natural[0] - natural[2] - 16.0).max(40.0)), natural[2]]
+}
+
+fn patient_tooltip(response: &egui::Response, studies: &[&Study], l: Language,
+    locale: chrono::Locale, font: egui::FontId, dark: bool, link: egui::Color32) {
+    let mut ordered = studies.to_vec();
+    ordered.sort_by_key(|s| (s.date, s.time, s.id.as_str().to_owned()));
+    let entries: Vec<_> = ordered.iter().map(|s| {
+        let (status, color) = study_status(s, l, dark, link);
+        (format!("{}  {}", display_date(s.date, locale), s.time), s.description, status, color)
+    }).collect();
+    let measure = |text: &str| response.ctx.fonts_mut(|fonts|
+        fonts.layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE).size().x);
+    let mut natural = [0.0_f32; 3];
+    for (date, desc, status, _) in &entries {
+        for (i, text) in [date.as_str(), *desc, *status].into_iter().enumerate() {
+            natural[i] = natural[i].max(measure(text));
+        }
+    }
+    let max = (response.ctx.content_rect().width() - 32.0).max(160.0);
+    let widths = tooltip_widths(natural, max);
+    let width = widths.iter().sum::<f32>() + 16.0;
+    egui::Tooltip::for_enabled(response).at_pointer().width(width).show(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(8.0, 2.0);
+        ui.spacing_mut().interact_size.y = 0.0;
+        ui.set_max_width(width);
+        ui.small(format!("{} {}", studies.len(), l.text("Studien", "studies")));
+        egui::ScrollArea::vertical().id_salt("patient_studies_tooltip")
+            .max_height((8.0 * (font.size + 5.0)).min(ui.ctx().content_rect().height() * 0.6))
+            .auto_shrink([true, true]).show(ui, |ui| {
+                for (date, desc, status, color) in &entries {
+                    ui.horizontal_top(|ui| {
+                        ui.add_sized([widths[0], font.size], egui::Label::new(egui::RichText::new(date).font(font.clone()).weak()).wrap());
+                        ui.add_sized([widths[1], font.size], egui::Label::new(egui::RichText::new(*desc).font(font.clone())).wrap());
+                        ui.add_sized([widths[2], font.size], egui::Label::new(egui::RichText::new(*status).font(font.clone()).color(*color)).wrap());
+                    });
+                }
+            });
+    });
 }
 
 fn filter_summary(f: &Filter, l: Language) -> String {
@@ -307,7 +427,7 @@ fn grid_segment(boundary: f32, top: f32, viewport: egui::Rect) -> Option<[egui::
 }
 
 fn paint_column_grid(painter: &egui::Painter, top: f32, body: egui::Rect,
-    edges: &[(f32, egui::Color32)]) {
+    edges: &[(f32, egui::Color32)], patient_bands: &[(f32, f32)]) {
     // Keep the grid out of the scrollbar, footer and neighboring panels, including
     // when the outer horizontal ScrollArea translates the entire table.
     let viewport = egui::Rect::from_min_max(egui::pos2(body.left(), top), body.max)
@@ -316,7 +436,18 @@ fn paint_column_grid(painter: &egui::Painter, top: f32, body: egui::Rect,
     let painter = painter.with_clip_rect(viewport);
     for &(boundary, color) in edges {
         if let Some(points) = grid_segment(boundary, viewport.top(), viewport) {
-            painter.line_segment(points, egui::Stroke::new(1.0, color));
+            let mut start = points[0].y;
+            let x = points[0].x;
+            for &(band_top, band_bottom) in patient_bands {
+                let end = band_top.min(points[1].y);
+                if end > start {
+                    painter.line_segment([egui::pos2(x, start), egui::pos2(x, end)], egui::Stroke::new(1.0, color));
+                }
+                start = start.max(band_bottom);
+            }
+            if points[1].y > start {
+                painter.line_segment([egui::pos2(x, start), points[1]], egui::Stroke::new(1.0, color));
+            }
         }
     }
 }
@@ -349,7 +480,7 @@ fn counted_label(name: &str, count: usize) -> String {
 }
 
 fn is_demo_study(s: &Study) -> bool {
-    matches!(s.id.as_str(), "TEST-01" | "TEST-04" | "TEST-09")
+    matches!(s.id.as_str(), "STUDY-01" | "STUDY-04" | "STUDY-09")
 }
 
 // egui_extras expands striped and selected cell backgrounds by half of item_spacing.
@@ -412,6 +543,8 @@ pub struct Worklist {
     rows: Vec<Study>, selected: BTreeSet<String>, sort: usize, ascending: bool,
     collapsed: bool, criteria_open: bool, dialog: Option<SaveDialog>,
     column_drag: Option<ColumnDrag>,
+    collapsed_patients: BTreeSet<String>,
+    regional_locale: Option<String>,
 }
 impl Worklist {
     pub fn new(path: Option<PathBuf>) -> Self {
@@ -423,7 +556,8 @@ impl Worklist {
         let active = library.groups.iter().enumerate().find_map(|(i,g)| (!g.filters.is_empty()).then_some((i,0)));
         let draft = active.map(|(i,j)|library.groups[i].filters[j].clone()).unwrap_or_default();
         Self { library,path,load_error,notice,applied:draft.clone(),draft,active,demo:false,rows:demo_studies(),
-            selected:BTreeSet::new(),sort:4,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None }
+            selected:BTreeSet::new(),sort:4,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None,
+            collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale() }
     }
     pub fn preferences(&self) -> (Option<bool>, Option<Language>) { (self.library.dark,self.library.language) }
     pub fn set_preferences(&mut self, dark: bool, language: Language) {
@@ -567,7 +701,7 @@ impl Worklist {
         let mut rows: Vec<_> = self.matching_rows().cloned().collect();
         let key = |s: &Study, col: usize| -> String {
             match col {
-                0 => s.patient.clone(), 1 => s.id.clone(), 2 => s.modality.into(), 3 => s.date.into(),
+                0 => s.patient.clone(), 1 => s.patient_id.clone(), 2 => s.modality.into(), 3 => s.date.into(),
                 4 => s.time.into(), 5 => s.accession.clone(), 6 => s.description.into(), 7 => s.service.into(),
                 8 => s.physician.into(), 9 => s.location.into(), _ => s.status.to_string()
             }
@@ -576,6 +710,9 @@ impl Worklist {
             let order = key(a, self.sort).cmp(&key(b, self.sort));
             if self.ascending { order } else { order.reverse() }
         });
+        let groups = group_patients(&rows);
+        let visible = visible_rows(&groups, &self.collapsed_patients);
+        let locale = date_locale(self.regional_locale.as_deref(), l);
         let headers = [l.text("Patient", "Patient"), l.text("Patienten-ID", "Patient ID"),
             l.text("Mod.", "Mod."), l.text("Datum", "Date"), l.text("Zeit", "Time"), "Accession",
             l.text("Beschreibung", "Description"), l.text("Anf. Stelle", "Requesting service"),
@@ -585,7 +722,7 @@ impl Worklist {
         egui::Panel::bottom("worklist_footer").exact_size(48.0).resizable(false).show(ui, |ui| {
             egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 8)).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(format!("{} {} · {} {}", rows.len(), l.text("Studien", "studies"), self.selected.len(), l.text("ausgewählt", "selected")));
+                    ui.strong(format!("{} {} · {} {} · {} {}", groups.len(), l.text("Patienten", "patients"), rows.len(), l.text("Studien", "studies"), self.selected.len(), l.text("ausgewählt", "selected")));
                     if ui.button(l.text("Aktualisieren", "Refresh")).clicked() { self.search(); }
                     if self.draft != self.applied {
                         ui.colored_label(ui.visuals().warn_fg_color, l.text("Nicht angewendet", "Not applied"));
@@ -627,7 +764,7 @@ impl Worklist {
             let row_height = study_row_height(ui.text_style_height(&egui::TextStyle::Body),
                 ui.text_style_height(&egui::TextStyle::Small));
             let max_body_height = (height - 44.0).max(55.0);
-            let content_height = result_body_height(rows.len(), row_height, ui.spacing().item_spacing.y);
+            let content_height = result_body_height(visible.len(), row_height, ui.spacing().item_spacing.y);
             let body_height = result_view_height(content_height, max_body_height);
             let vertical_scroll = content_height > max_body_height;
             let scrollbar_width = if vertical_scroll { ui.spacing().scroll.allocated_width() } else { 0.0 };
@@ -643,6 +780,10 @@ impl Worklist {
                     let header_painter = ui.painter().clone();
                     let mut grid_top = None;
                     let mut grid_edges = Vec::with_capacity(12);
+                    let mut patient_bands = Vec::new();
+                    let dark = ui.visuals().dark_mode;
+                    let link = ui.visuals().hyperlink_color;
+                    let small_font = egui::TextStyle::Small.resolve(ui.style());
                     let interaction_id = ui.scope_id().with("worklist_columns");
                     let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
@@ -714,55 +855,81 @@ impl Worklist {
                             });
                         }
                     }).body(|body| {
-                        body.rows(row_height, rows.len(), |mut row| {
-                            let s = &rows[row.index()];
-                            row.set_selected(self.selected.contains(&s.id));
-                            row.col(|ui| {
-                                let mut selected = self.selected.contains(&s.id);
-                                if ui.checkbox(&mut selected, "").changed() {
-                                    if selected { self.selected.insert(s.id.clone()); } else { self.selected.remove(&s.id); }
-                                }
-                            });
-                            for i in order {
-                                row.col(|ui| {
-                                let cell = ui.max_rect();
-                                // Internal text inset replaces the old gap between data cells.
-                                ui.add_space(spacing * 0.5);
-                                ui.spacing_mut().item_spacing.x = spacing;
-                                match i {
-                                0 => {
-                                    icons::sex_watermark(ui, cell, s.sex);
-                                    ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 2.0;
-                                    ui.spacing_mut().interact_size.y = 12.0;
-                                    ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate()).on_hover_text(format!("{} · {}", s.patient, match s.sex {
-                                        "w" | "f" | "F" => l.text("Weiblich", "Female"),
-                                        "m" | "M" => l.text("Männlich", "Male"),
-                                        "d" | "D" => l.text("Divers (Demodaten)", "Diverse (demo data)"),
-                                        _ => l.text("Unbekannt", "Unknown"),
-                                    }));
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 4.0;
-                                        let age = age_on(&s.birth, DEMO_TODAY).map_or_else(
-                                            || "—".to_owned(), |age| format!("{age} {}", l.text("J.", "yr")));
-                                        let birth = if l == Language::German {
-                                            display_birth(&s.birth)
-                                        } else { s.birth.clone() };
-                                        ui.add(egui::Label::new(egui::RichText::new(format!("*{birth} · {age}")).small()).truncate());
-
+                        body.rows(row_height, visible.len(), |mut row| {
+                            match visible[row.index()] {
+                                VisibleRow::Patient(index) => {
+                                    let group = &groups[index];
+                                    let s = group.patient;
+                                    let collapsed = self.collapsed_patients.contains(&s.patient_id);
+                                    let (mut checked, partial) = selection_state(&group.studies, &self.selected);
+                                    let fill = patient_color(dark);
+                                    row.set_hovered(false);
+                                    row.col(|ui| {
+                                        let cell = ui.max_rect();
+                                        let gap = ui.spacing().item_spacing.y * 0.5;
+                                        patient_bands.push((cell.top() - gap, cell.bottom() + gap));
+                                        ui.painter().rect_filled(cell, 0.0, fill);
+                                        if ui.add(egui::Checkbox::without_text(&mut checked).indeterminate(partial)).changed() {
+                                            select_studies(&group.studies, &mut self.selected, checked);
+                                        }
                                     });
-                                }); }
-                                10 => {
-                                let (status, color) = match s.status {
-                                    0 => (l.text("✓ Befundet", "✓ Reported"), if ui.visuals().dark_mode { egui::Color32::from_rgb(73,190,115) } else { egui::Color32::from_rgb(15,100,50) }),
-                                    1 => (l.text("◯ In Bearbeitung", "◯ In progress"), ui.visuals().hyperlink_color),
-                                    _ => (l.text("◷ Ausstehend", "◷ Pending"), if ui.visuals().dark_mode { egui::Color32::from_rgb(185,190,198) } else { egui::Color32::from_rgb(64,72,84) }),
-                                };
-                                ui.add(egui::Label::new(egui::RichText::new(status).color(color)).truncate()).on_hover_text(status);
+                                    for i in order {
+                                        row.col(|ui| {
+                                            let cell = ui.max_rect();
+                                            ui.painter().rect_filled(cell, 0.0, fill);
+                                            ui.add_space(spacing * 0.5);
+                                            if i == 0 {
+                                                let arrow = if collapsed { "▸" } else { "▾" };
+                                                if ui.add(egui::Button::new(arrow).frame(false)).clicked() {
+                                                    if collapsed { self.collapsed_patients.remove(&s.patient_id); }
+                                                    else { self.collapsed_patients.insert(s.patient_id.clone()); }
+                                                    ui.ctx().request_repaint();
+                                                }
+                                                icons::sex_watermark(ui, cell, s.sex);
+                                                ui.vertical(|ui| {
+                                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                                    ui.spacing_mut().interact_size.y = 12.0;
+                                                    ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate());
+                                                    let age = age_on(&s.birth, DEMO_TODAY).map_or_else(String::new,
+                                                        |age| format!(" · {age} {}", l.text("J.", "yr")));
+                                                    ui.add(egui::Label::new(egui::RichText::new(format!("*{}{}", display_date(&s.birth, locale), age)).small()).truncate());
+                                                });
+                                            } else if i == 1 {
+                                                ui.add(egui::Label::new(egui::RichText::new(&s.patient_id).strong()).truncate());
+                                            } else if i == 10 {
+                                                ui.add(egui::Label::new(egui::RichText::new(format!("{} {}", group.studies.len(),
+                                                    l.text("Studien", "studies"))).small()).truncate());
+                                            }
+                                        });
+                                    }
+                                    if collapsed {
+                                        patient_tooltip(&row.response(), &group.studies, l, locale, small_font.clone(), dark, link);
+                                    }
                                 }
-                                _ => cell_text(ui, &key(s, i)),
+                                VisibleRow::Study(s) => {
+                                    row.set_selected(self.selected.contains(&s.id));
+                                    row.col(|ui| {
+                                        let mut selected = self.selected.contains(&s.id);
+                                        if ui.checkbox(&mut selected, "").changed() {
+                                            if selected { self.selected.insert(s.id.clone()); } else { self.selected.remove(&s.id); }
+                                        }
+                                    });
+                                    for i in order {
+                                        row.col(|ui| {
+                                            ui.add_space(spacing * 0.5);
+                                            ui.spacing_mut().item_spacing.x = spacing;
+                                            match i {
+                                                0 | 1 => {} // Patient details appear only on the group row.
+                                                3 => cell_text(ui, &display_date(s.date, locale)),
+                                                10 => {
+                                                    let (status, color) = study_status(s, l, dark, link);
+                                                    ui.add(egui::Label::new(egui::RichText::new(status).color(color)).truncate()).on_hover_text(status);
+                                                }
+                                                _ => cell_text(ui, &key(s, i)),
+                                            }
+                                        });
+                                    }
                                 }
-                                });
                             }
                         });
                     });
@@ -771,7 +938,7 @@ impl Worklist {
                     if let Some(top) = grid_top {
                         let body = result_grid_body(body_output.inner_rect, top,
                             content_height, body_height);
-                        paint_column_grid(&header_painter, top, body, &grid_edges);
+                        paint_column_grid(&header_painter, top, body, &grid_edges, &patient_bands);
                     }
                     if rows.is_empty() {
                         ui.label(l.text("Keine passenden Demo-Studien", "No matching demo studies"));
@@ -915,7 +1082,7 @@ mod tests{
         assert_eq!(age_on("1900-02-29", DEMO_TODAY), None);
         assert_eq!(age_on("2000-02-29", "2026-02-28"), Some(25));
         assert_eq!(age_on("2000-02-29", "2026-03-01"), Some(26));
-        assert_eq!(display_birth("1980-03-10"), "10.03.1980");
+        assert_eq!(display_date("1980-03-10", chrono::Locale::de_DE), "10.03.1980");
     }
 
     #[test]
@@ -935,6 +1102,39 @@ mod tests{
         assert!((large.iter().sum::<f32>() + 77.0 - 1900.0).abs() < 0.1);
         assert!(large[1] > small[1]);
         assert_eq!(large[0], small[0]);
+    }
+
+    #[test]
+    fn patient_groups_keep_study_identity_and_filter_scope() {
+        let rows = demo_studies();
+        let groups = group_patients(&rows);
+        let patient = groups.iter().find(|g| g.patient.patient_id == "TEST-04").unwrap();
+        assert_eq!(patient.studies.len(), 3);
+        assert_eq!(patient.studies.iter().map(|s| &s.id).collect::<BTreeSet<_>>().len(), 3);
+        let mut selected = BTreeSet::new();
+        selected.insert(patient.studies[0].id.clone());
+        assert_eq!(selection_state(&patient.studies, &selected), (false, true));
+        select_studies(&patient.studies, &mut selected, true);
+        assert_eq!(selection_state(&patient.studies, &selected), (true, false));
+        select_studies(&patient.studies, &mut selected, false);
+        assert!(selected.is_empty());
+        let collapsed = BTreeSet::from(["TEST-04".to_owned()]);
+        assert_eq!(visible_rows(&groups, &collapsed).len(), groups.len() + rows.len() - 3);
+        let filtered: Vec<_> = rows.into_iter().filter(|s| s.date == DEMO_TODAY).collect();
+        let filtered_groups = group_patients(&filtered);
+        assert_eq!(filtered_groups.iter().find(|g| g.patient.patient_id == "TEST-04").unwrap().studies.len(), 2);
+    }
+
+    #[test]
+    fn regional_dates_and_tooltip_measurements() {
+        assert_eq!(date_locale(Some("de-DE"), Language::English), chrono::Locale::de_DE);
+        assert_eq!(date_locale(Some("en-US"), Language::German), chrono::Locale::en_US);
+        assert_eq!(display_date("2026-12-04", chrono::Locale::de_DE), "04.12.2026");
+        assert_eq!(display_date("2026-12-04", chrono::Locale::en_US), "12/04/2026");
+        assert_eq!(display_date("bad", chrono::Locale::de_DE), "");
+        assert_eq!(tooltip_widths([100.0, 50.0, 90.0], 600.0), [100.0, 50.0, 90.0]);
+        assert_eq!(tooltip_widths([100.0, 300.0, 90.0], 600.0), [100.0, 300.0, 90.0]);
+        assert_eq!(tooltip_widths([100.0, 900.0, 90.0], 600.0), [100.0, 394.0, 90.0]);
     }
 
     #[test]
@@ -1021,7 +1221,7 @@ mod tests{
         state.draft.query = "TEST-04".into();
         assert_eq!(state.matching_rows().count(), 6);
         state.search();
-        assert_eq!(state.matching_rows().count(), 1);
+        assert_eq!(state.matching_rows().count(), 2);
         assert_eq!(state.count(&saved), 6);
         state.draft.query = "NO-MATCH".into();
         state.search();
@@ -1121,7 +1321,7 @@ mod tests{
         f.criteria=vec![Criterion::new(Field::Modality,"CT"),Criterion::new(Field::Service,"Notaufnahme")];
         assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),3);
         f.any=true;assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),8);
-        f.query="TEST-04".into();assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),1);
+        f.query="TEST-04".into();assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),2);
     }
     #[test]
     fn library_round_trip(){

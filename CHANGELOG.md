@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.15 – grouped patient worklist (unreleased)
+
+- Group matching studies under a single patient row with independent study selection and tri-state patient selection.
+- Blue full-width patient bands without column lines; study rows retain the grid and omit duplicated patient demographics.
+- Expand/collapse patients; compact native tooltip with date, time, study description and matching colored text status. Measure rendered text with 8-point spacing and cap to the available viewport.
+- Format dates using preferred system locale; preserve ISO keys for filtering and sorting.
+- Recalculate table height from displayed rows and retain saved column preferences.
+- Add synthetic multi-study patient, regression tests and locale dependencies.
+
+CI and visual validation pending.
+
 ## 0.1.14 – content-sized worklist height (unreleased)
 
 - Size the worklist frame to the actual result rows, limited by available window height.
