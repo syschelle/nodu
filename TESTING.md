@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.15 grouped worklist
+
+Regression coverage: unique study keys, grouping and filter scope, partial/all group selection, collapsed visible-row count, regional dates and measured tooltip width limits. Manual Windows/macOS acceptance pending: expand/collapse, full-width blue group bands without grid lines, ID only on parent, checkbox tri-state, no duplicate study description, status colors in tooltip and grid, long description grows tooltip until window limit then wraps, short description shrinks it, eight-row compact scroll area, dates in system preferred locale, both themes, resize/reorder and horizontal/vertical scrolling. Groups start expanded. Synthetic data only. CI and CodeQL pending.
+
 ## v0.1.14 content-sized worklist height
 
 Tests cover zero, one, six and large result sets, inter-row spacing, viewport limits and divider endpoints. Manual Windows acceptance pending: switch among lists with 0, 1, 2, 6 and 12 results; the frame and continuous column dividers must stop at the result rows, with no empty grid below. The empty result message remains visible. Resize the window and widen columns to trigger horizontal scrolling; verify shorter lists still shrink vertically and long lists remain vertically scrollable with a fixed header. Check both themes, 100%/125% DPI and anchored footer. Existing column order, widths, watermark geometry and row heights must remain unchanged. CI and CodeQL pending; synthetic data only.
