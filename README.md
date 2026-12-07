@@ -74,3 +74,5 @@ Version 0.1.16 removes alternating study row shading in both themes. Only patien
 Version 0.1.17 explicitly left-aligns study descriptions in collapsed-patient tooltips. Short and wrapped descriptions share the same starting position while preserving measured tooltip width and status-column spacing.
 
 Version 0.1.18 uses a compact patient/study hierarchy: shared name column, indented study selection and study icon, inline patient demographics/ID, combined regional study date and time, and synthetic series/instance counters. Status and collapsed-patient tooltip are retained. The old 11-column layout resets to the new nine-column layout on upgrade; saved filters, groups and theme/language preferences are preserved. New column preferences remain adjustable.
+
+Version 0.1.19 uses the same theme-specific blue for patient sex symbols as for the study glyph and expand/collapse arrow. The existing symbol shape, size and antialiased mask remain unchanged.
