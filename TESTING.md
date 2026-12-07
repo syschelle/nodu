@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.20 new worklist dialog
+
+Tests cover existing/new group creation, duplicate names, required fields, atomic failure, cancel semantics (dialog copy), persistence round-trip, favorite/description and legacy filters. Manual acceptance pending: click Worklists +, inspect existing groups, create in Radiologie, create a new group and worklist together, edit/remove/add criteria and AND/OR/free text, verify count and favorite, cancel/close/Escape, duplicate validation and restart persistence in both themes and languages. The predefined demo section remains separate. CI and CodeQL pending.
+
 ## v0.1.19 patient icon color
 
 Manual visual acceptance pending: compare patient sex symbols with the study glyph and expand/collapse arrow in both Dark and Light Mode. All use the same theme hyperlink color; existing symbol mask geometry tests remain unchanged. No other layout or behavior changes. CI and CodeQL pending.
