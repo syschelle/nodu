@@ -70,3 +70,5 @@ Version 0.1.14 makes the worklist table height follow the number of matching res
 Version 0.1.15 groups matching studies by synthetic patient identity, with continuous blue patient bands, individual and tri-state group selection, expandable studies and compact native hover tooltips. Dates use the system's preferred regional locale (German/UK English fallback). The tooltip measures actual rendered text, with 8-point column gaps and matching status styling. Result counts refer to studies; the footer also shows patients. Groups start expanded. No clinical data support.
 
 Version 0.1.16 removes alternating study row shading in both themes. Only patient bands use the group background; selected studies retain selection feedback. The collapsed-patient tooltip is triggered by hovering anywhere on the visible patient band for 500 ms, independently of cell widget IDs. It retains its measured width and status styling.
+
+Version 0.1.17 explicitly left-aligns study descriptions in collapsed-patient tooltips. Short and wrapped descriptions share the same starting position while preserving measured tooltip width and status-column spacing.

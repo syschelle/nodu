@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.17 – left-aligned tooltip descriptions (unreleased)
+
+- Fix centered study descriptions in the collapsed-patient tooltip using an explicitly left-aligned layout cell.
+- Preserve the measured column width, compact 8-point gap and existing status placement, colors, date formatting and hover behavior.
+- Add a headless layout regression test for short and wrapped descriptions.
+
+CI and visual validation pending.
+
 ## 0.1.16 – uniform study backgrounds and reliable patient tooltip (unreleased)
 
 - Disable alternating and passive hover shading of study rows; keep patient bands and selected-study feedback.

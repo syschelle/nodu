@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.17 tooltip description alignment
+
+A headless egui layout regression test checks that short and wrapped descriptions start at the same left edge and reserve the same measured column width, with an 8-point gap before the next column. Existing tooltip-width and hover tests remain. Manual Windows acceptance pending: collapse TEST-04 in CT today and verify that both the short and long descriptions begin at the same x-position; status text, tooltip size, hover behavior, regional dates, and theme colors remain unchanged. CI and CodeQL pending.
+
 ## v0.1.16 study backgrounds and patient hover
 
 Regression test covers 500 ms hover delay, popup retention area and singular/plural study labels. Manual acceptance pending: all unselected study rows have identical dark/light background, even in a multi-study patient; patient blue bands unchanged; selection still visible. Collapse TEST-04 and hover the name, ID, count or empty blue area without moving for 500 ms; compact tooltip must appear, include both matching CT studies, measured description width and status text, then disappear outside the row and popup. Expanded patients must never show the study tooltip. Check filter changes, viewport clipping, horizontal and vertical scrolling, both themes, and long-description wrapping. CI/CodeQL and Windows visual validation pending.
