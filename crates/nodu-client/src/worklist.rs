@@ -265,6 +265,19 @@ fn tooltip_widths(natural: [f32; 3], max_width: f32) -> [f32; 3] {
     [natural[0], natural[1].min((max_width - natural[0] - natural[2] - 16.0).max(40.0)), natural[2]]
 }
 
+// add_sized centers its contents by default. Reserve the measured column
+// width in a left-aligned child so short and wrapped descriptions share
+// the same text origin without moving the following status column.
+fn tooltip_description(ui: &mut egui::Ui, width: f32, font: &egui::FontId,
+    description: &str) -> egui::Response {
+    ui.allocate_ui_with_layout(egui::vec2(width, font.size),
+        egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width(width);
+            ui.add(egui::Label::new(egui::RichText::new(description).font(font.clone()))
+                .halign(egui::Align::Min).wrap())
+        }).inner
+}
+
 const PATIENT_HOVER_DELAY: f64 = 0.5;
 
 struct PatientHover {
@@ -329,7 +342,7 @@ fn patient_tooltip(painter: &egui::Painter, id: egui::Id, anchor: egui::Pos2,
                 for (date, desc, status, color) in &entries {
                     ui.horizontal_top(|ui| {
                         ui.add_sized([widths[0], font.size], egui::Label::new(egui::RichText::new(date).font(font.clone()).weak()).wrap());
-                        ui.add_sized([widths[1], font.size], egui::Label::new(egui::RichText::new(*desc).font(font.clone())).wrap());
+                        tooltip_description(ui, widths[1], font, desc);
                         ui.add_sized([widths[2], font.size], egui::Label::new(egui::RichText::new(*status).font(font.clone()).color(*color)).wrap());
                     });
                 }
@@ -1233,6 +1246,30 @@ mod tests{
         assert_eq!(study_count_label(1, Language::German), "1 Studie");
         assert_eq!(study_count_label(2, Language::German), "2 Studien");
         assert_eq!(study_count_label(1, Language::English), "1 study");
+    }
+
+    #[test]
+    fn tooltip_descriptions_share_left_edge_and_preserve_status_position() {
+        let ctx = egui::Context::default();
+        let output = ctx.run_ui(Default::default(), |ui| {
+            let font = egui::FontId::proportional(12.0);
+            let mut geometry = Vec::new();
+            for description in ["CT HWS", "CT Halswirbelsäule mit multiplanarer Rekonstruktion"] {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let origin = ui.cursor().left();
+                    let label = tooltip_description(ui, 180.0, &font, description);
+                    let status_start = ui.cursor().left();
+                    assert!((label.rect.left() - origin).abs() < 1.0);
+                    assert!((status_start - origin - 188.0).abs() < 1.0);
+                    geometry.push((label.rect.left(), status_start, label.rect.height()));
+                });
+            }
+            assert!((geometry[0].0 - geometry[1].0).abs() < 1.0);
+            assert!((geometry[0].1 - geometry[1].1).abs() < 1.0);
+            assert!(geometry[1].2 > geometry[0].2);
+        });
+        output.drop_without_applying_deltas();
     }
 
     #[test]
