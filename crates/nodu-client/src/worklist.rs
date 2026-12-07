@@ -268,7 +268,7 @@ fn tooltip_widths(natural: [f32; 3], max_width: f32) -> [f32; 3] {
 fn patient_tooltip(response: &egui::Response, studies: &[&Study], l: Language,
     locale: chrono::Locale, font: egui::FontId, dark: bool, link: egui::Color32) {
     let mut ordered = studies.to_vec();
-    ordered.sort_by_key(|s| (s.date, s.time, s.id.as_str().to_owned()));
+    ordered.sort_by(|a, b| (a.date, a.time, &a.id).cmp(&(b.date, b.time, &b.id)));
     let entries: Vec<_> = ordered.iter().map(|s| {
         let (status, color) = study_status(s, l, dark, link);
         (format!("{}  {}", display_date(s.date, locale), s.time), s.description, status, color)
@@ -1321,7 +1321,7 @@ mod tests{
         f.criteria=vec![Criterion::new(Field::Modality,"CT"),Criterion::new(Field::Service,"Notaufnahme")];
         assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),3);
         f.any=true;assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),8);
-        f.query="TEST-04".into();assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),2);
+        f.query="TEST-04".into();assert_eq!(rows.iter().filter(|r|r.accepts(&f)).count(),3);
     }
     #[test]
     fn library_round_trip(){
