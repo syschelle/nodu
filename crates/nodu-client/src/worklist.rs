@@ -108,6 +108,7 @@ struct Study {
     time: &'static str, accession: String, description: &'static str,
     service: &'static str, physician: &'static str, location: &'static str,
     birth: String, sex: &'static str, status: usize,
+    series: u32, instances: u32,
 }
 impl Study {
     fn value(&self, field: Field) -> &str {
@@ -155,7 +156,10 @@ fn demo_studies() -> Vec<Study> {
             id: format!("STUDY-{:02}",i+1), modality,date,time,
             accession:format!("ACC-TEST-{:02}",i+1),description,service,physician,location,
             birth:format!("1980-03-{:02}",patient+10),
-            sex:if patient == 3 {"d"} else if patient.is_multiple_of(2) {"w"} else {"m"},status:i%3
+            sex:if patient == 3 {"d"} else if patient.is_multiple_of(2) {"w"} else {"m"},status:i%3,
+            // Synthetic counters only, corresponding to the approved demo mockup.
+            series: [5,6,4,4,2,8,5,4,6,2,5,3][i],
+            instances: [143,210,126,98,2,256,120,112,67,3,155,90][i]
         }
     }).collect()
 }
@@ -370,19 +374,40 @@ fn filter_summary(f: &Filter, l: Language) -> String {
     result
 }
 
-// Stable logical column identifiers: zero is the pinned checkbox; data columns are 0..11.
-const DEFAULT_ORDER: [usize; 11] = [0,1,2,3,4,5,6,7,8,9,10];
-const MIN_COLUMN_WIDTHS: [f32; 12] = [26.0, 166.0, 92.0, 58.0, 87.0, 60.0, 100.0, 112.0, 108.0, 105.0, 96.0, 138.0];
-const COLUMN_WEIGHTS: [f32; 12] = [0.0, 2.4, 0.6, 0.0, 0.2, 0.0, 0.6, 1.8, 1.5, 1.2, 1.5, 0.7];
+// Physical checkbox column is pinned. Logical data columns:
+// name/description, modality/patient ID, date+time, accession, service,
+// physician, location, status, series/instances.
+const COLUMN_COUNT: usize = 9;
+const DEFAULT_ORDER: [usize; COLUMN_COUNT] = [0,1,2,3,4,5,6,7,8];
+const MIN_COLUMN_WIDTHS: [f32; COLUMN_COUNT + 1] = [46.0,310.0,88.0,124.0,100.0,100.0,96.0,88.0,128.0,112.0];
+const COLUMN_WEIGHTS: [f32; COLUMN_COUNT + 1] = [0.0,3.8,0.0,0.4,0.6,1.3,1.0,1.0,0.5,0.4];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "StoredColumnLayout")]
 struct ColumnLayout {
-    order: [usize; 11],
-    widths: [Option<f32>; 11],
+    order: [usize; COLUMN_COUNT],
+    widths: [Option<f32>; COLUMN_COUNT],
 }
+
+// Accept older saved 11-column layouts without invalidating the whole worklist
+// library. Only the obsolete column layout is reset; filters/preferences survive.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct StoredColumnLayout {
+    order: Vec<usize>,
+    widths: Vec<Option<f32>>,
+}
+impl From<StoredColumnLayout> for ColumnLayout {
+    fn from(stored: StoredColumnLayout) -> Self {
+        match (stored.order.try_into(), stored.widths.try_into()) {
+            (Ok(order), Ok(widths)) => Self { order, widths },
+            _ => Self::default(),
+        }
+    }
+}
+
 impl Default for ColumnLayout {
-    fn default() -> Self { Self { order: DEFAULT_ORDER, widths: [None; 11] } }
+    fn default() -> Self { Self { order: DEFAULT_ORDER, widths: [None; COLUMN_COUNT] } }
 }
 impl ColumnLayout {
     fn validate(&mut self) {
@@ -499,12 +524,12 @@ fn paint_column_grid(painter: &egui::Painter, top: f32, body: egui::Rect,
     }
 }
 
-fn column_widths(layout: &ColumnLayout, available: f32, spacing: f32) -> [f32; 12] {
-    let base: [f32; 12] = std::array::from_fn(|i| {
+fn column_widths(layout: &ColumnLayout, available: f32, spacing: f32) -> [f32; COLUMN_COUNT + 1] {
+    let base: [f32; COLUMN_COUNT + 1] = std::array::from_fn(|i| {
         if i == 0 { MIN_COLUMN_WIDTHS[0] } else { layout.widths[i-1].unwrap_or(MIN_COLUMN_WIDTHS[i]) }
     });
-    let spare = (available - spacing * 11.0 - base.iter().sum::<f32>()).max(0.0);
-    let total: f32 = (1..12).filter(|&i| layout.widths[i-1].is_none()).map(|i| COLUMN_WEIGHTS[i]).sum();
+    let spare = (available - spacing * COLUMN_COUNT as f32 - base.iter().sum::<f32>()).max(0.0);
+    let total: f32 = (1..=COLUMN_COUNT).filter(|&i| layout.widths[i-1].is_none()).map(|i| COLUMN_WEIGHTS[i]).sum();
     if total > 0.0 {
         std::array::from_fn(|i| {
             if i == 0 || layout.widths[i-1].is_some() { base[i] }
@@ -514,7 +539,7 @@ fn column_widths(layout: &ColumnLayout, available: f32, spacing: f32) -> [f32; 1
         // Keep the stored widths; if no weighted column is available, the rightmost
         // displayed column absorbs only the unused space for this render.
         let mut widths = base;
-        widths[layout.order[10] + 1] += spare;
+        widths[layout.order[COLUMN_COUNT - 1] + 1] += spare;
         widths
     }
 }
@@ -532,18 +557,18 @@ fn is_demo_study(s: &Study) -> bool {
 
 // egui_extras expands striped and selected cell backgrounds by half of item_spacing.
 // A gapless table must allocate the old inter-column space inside real cells instead.
-fn gapless_widths(mut widths: [f32; 12], order: &[usize; 11], spacing: f32) -> [f32; 12] {
+fn gapless_widths(mut widths: [f32; COLUMN_COUNT + 1], order: &[usize; COLUMN_COUNT], spacing: f32) -> [f32; COLUMN_COUNT + 1] {
     widths[0] += spacing * 0.5;
     for &id in order {
-        widths[id + 1] += if id == order[10] { spacing * 0.5 } else { spacing };
+        widths[id + 1] += if id == order[COLUMN_COUNT - 1] { spacing * 0.5 } else { spacing };
     }
     widths
 }
 
-fn table_extent(widths: &[f32;12], spacing: f32) -> f32 {
-    widths.iter().sum::<f32>() + spacing * 11.0
+fn table_extent(widths: &[f32; COLUMN_COUNT + 1], spacing: f32) -> f32 {
+    widths.iter().sum::<f32>() + spacing * COLUMN_COUNT as f32
 }
-fn needs_horizontal_scroll(widths: &[f32;12], spacing: f32, available: f32) -> bool {
+fn needs_horizontal_scroll(widths: &[f32; COLUMN_COUNT + 1], spacing: f32, available: f32) -> bool {
     table_extent(widths, spacing) > available + 0.5
 }
 
@@ -568,9 +593,66 @@ fn result_grid_body(body: egui::Rect, header_top: f32, content_height: f32,
     egui::Rect::from_min_max(body.min, egui::pos2(body.right(), bottom))
 }
 
-// Two text lines plus the interline gap and vertical breathing room.
+// Both levels use a compact single line, with enough space for controls.
 fn study_row_height(body_height: f32, detail_height: f32) -> f32 {
-    (body_height + detail_height.max(12.0) + 2.0 + 8.0).ceil().max(40.0)
+    (body_height.max(detail_height) + 12.0).ceil().max(32.0)
+}
+
+fn study_counts(s: &Study) -> String {
+    format!("{}/{}", s.series, s.instances)
+}
+
+fn study_date_time(s: &Study, locale: chrono::Locale) -> String {
+    format!("{}, {}", display_date(s.date, locale), s.time)
+}
+
+fn study_sort_key(s: &Study, col: usize) -> String {
+    match col {
+        0 => s.patient.clone(),
+        1 => s.modality.into(),
+        2 => format!("{} {}", s.date, s.time),
+        3 => s.accession.clone(),
+        4 => s.service.into(),
+        5 => s.physician.into(),
+        6 => s.location.into(),
+        7 => s.status.to_string(),
+        _ => format!("{:010}/{:010}", s.series, s.instances),
+    }
+}
+
+fn study_count_badge(ui: &mut egui::Ui, study: &Study, l: Language) {
+    let count = study_counts(study);
+    let response = egui::Frame::new()
+        .fill(egui::Color32::from_rgb(35, 83, 119))
+        .corner_radius(10)
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(count).small().color(egui::Color32::WHITE));
+        }).response;
+    response.on_hover_text(format!("{} {} / {} {}", study.series,
+        l.text("Serien", "series"), study.instances, l.text("Instanzen", "instances")));
+}
+
+fn patient_name_cell(ui: &mut egui::Ui, s: &Study, locale: chrono::Locale, l: Language) {
+    let symbol_size = 24.0;
+    let (symbol, _) = ui.allocate_exact_size(egui::vec2(symbol_size, symbol_size), egui::Sense::hover());
+    icons::sex_watermark(ui, symbol, s.sex);
+    let age = age_on(&s.birth, DEMO_TODAY).map_or_else(String::new,
+        |age| format!(" · {age} {}", l.text("J.", "yr")));
+    let detail = format!("*{}{}", display_date(&s.birth, locale), age);
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let detail_width = ui.fonts_mut(|fonts| {
+        fonts.layout_no_wrap(detail.clone(), font, egui::Color32::WHITE).size().x
+    });
+    let gap = ui.spacing().item_spacing.x;
+    let name_width = (ui.available_width() - detail_width - gap - 4.0).max(0.0);
+    ui.allocate_ui_with_layout(egui::vec2(name_width, 20.0),
+        egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_width(name_width);
+            ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate())
+                .on_hover_text(&s.patient);
+        });
+    ui.add(egui::Label::new(egui::RichText::new(detail).small()).truncate());
 }
 
 fn cell_text(ui: &mut egui::Ui, value: &str) {
@@ -604,7 +686,7 @@ impl Worklist {
         let active = library.groups.iter().enumerate().find_map(|(i,g)| (!g.filters.is_empty()).then_some((i,0)));
         let draft = active.map(|(i,j)|library.groups[i].filters[j].clone()).unwrap_or_default();
         Self { library,path,load_error,notice,applied:draft.clone(),draft,active,demo:false,rows:demo_studies(),
-            selected:BTreeSet::new(),sort:4,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None,
+            selected:BTreeSet::new(),sort:2,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None,
             collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale(), patient_hover:None }
     }
     pub fn preferences(&self) -> (Option<bool>, Option<Language>) { (self.library.dark,self.library.language) }
@@ -747,24 +829,17 @@ impl Worklist {
 
     fn table(&mut self, ui: &mut egui::Ui, l: Language) {
         let mut rows: Vec<_> = self.matching_rows().cloned().collect();
-        let key = |s: &Study, col: usize| -> String {
-            match col {
-                0 => s.patient.clone(), 1 => s.patient_id.clone(), 2 => s.modality.into(), 3 => s.date.into(),
-                4 => s.time.into(), 5 => s.accession.clone(), 6 => s.description.into(), 7 => s.service.into(),
-                8 => s.physician.into(), 9 => s.location.into(), _ => s.status.to_string()
-            }
-        };
         rows.sort_by(|a, b| {
-            let order = key(a, self.sort).cmp(&key(b, self.sort));
+            let order = study_sort_key(a, self.sort).cmp(&study_sort_key(b, self.sort));
             if self.ascending { order } else { order.reverse() }
         });
         let groups = group_patients(&rows);
         let visible = visible_rows(&groups, &self.collapsed_patients);
         let locale = date_locale(self.regional_locale.as_deref(), l);
-        let headers = [l.text("Patient", "Patient"), l.text("Patienten-ID", "Patient ID"),
-            l.text("Mod.", "Mod."), l.text("Datum", "Date"), l.text("Zeit", "Time"), "Accession",
-            l.text("Beschreibung", "Description"), l.text("Anf. Stelle", "Requesting service"),
-            l.text("Anf. Arzt", "Requesting physician"), l.text("Ort", "Location"), l.text("Status", "Status")];
+        let headers = [l.text("Studienname", "Study name"), l.text("Modalität", "Modality"),
+            l.text("Studiendatum", "Study date"), "Accession", l.text("Anf. Stelle", "Requesting service"),
+            l.text("Anf. Arzt", "Requesting physician"), l.text("Ort", "Location"),
+            l.text("Status", "Status"), l.text("Serien / Instanzen", "Series / instances")];
 
         // Reserve the footer before laying out the table; never let a scroll area overlap it.
         egui::Panel::bottom("worklist_footer").exact_size(48.0).resizable(false).show(ui, |ui| {
@@ -827,7 +902,7 @@ impl Worklist {
                     let (header_fill, divider) = table_colors(ui.visuals().dark_mode);
                     let header_painter = ui.painter().clone();
                     let mut grid_top = None;
-                    let mut grid_edges = Vec::with_capacity(12);
+                    let mut grid_edges = Vec::with_capacity(COLUMN_COUNT + 1);
                     let mut patient_bands = Vec::new();
                     let dark = ui.visuals().dark_mode;
                     let link = ui.visuals().hyperlink_color;
@@ -853,8 +928,11 @@ impl Worklist {
                             header_painter.rect_filled(band, 0.0, header_fill);
                             grid_top = Some(cell.top());
                             grid_edges.push((cell.right(), divider));
+                            ui.add_space(16.0);
                             let mut all = !rows.is_empty() && rows.iter().all(|s| self.selected.contains(&s.id));
-                            if ui.checkbox(&mut all, "").on_hover_text(l.text("Alle auswählen", "Select all")).changed() {
+                            let partial = !all && rows.iter().any(|s| self.selected.contains(&s.id));
+                            if ui.add(egui::Checkbox::without_text(&mut all).indeterminate(partial))
+                                .on_hover_text(l.text("Alle auswählen", "Select all")).changed() {
                                 for s in &rows {
                                     if all { self.selected.insert(s.id.clone()); } else { self.selected.remove(&s.id); }
                                 }
@@ -898,7 +976,7 @@ impl Worklist {
                                 let line_color = if active_column == Some(i) || handle.hovered() {
                                     icons::ACTION_BLUE
                                 } else { divider };
-                                if i != order[10] || active_column == Some(i) || handle.hovered() {
+                                if i != order[COLUMN_COUNT - 1] || active_column == Some(i) || handle.hovered() {
                                     grid_edges.push((cell.right(), line_color));
                                 }
                             });
@@ -929,6 +1007,15 @@ impl Worklist {
                                             hover_bands.push((index, band));
                                         }
                                         ui.painter().rect_filled(cell, 0.0, fill);
+                                        let arrow = if collapsed { "▸" } else { "▾" };
+                                        if ui.add_sized([16.0, 20.0],
+                                            egui::Button::new(egui::RichText::new(arrow).color(link)).frame(false))
+                                            .on_hover_text(if collapsed { l.text("Studien aufklappen", "Expand studies") }
+                                                else { l.text("Studien zuklappen", "Collapse studies") }).clicked() {
+                                            if collapsed { self.collapsed_patients.remove(&s.patient_id); }
+                                            else { self.collapsed_patients.insert(s.patient_id.clone()); }
+                                            ui.ctx().request_repaint();
+                                        }
                                         if ui.add(egui::Checkbox::without_text(&mut checked).indeterminate(partial)).changed() {
                                             select_studies(&group.studies, &mut self.selected, checked);
                                         }
@@ -938,26 +1025,13 @@ impl Worklist {
                                             let cell = ui.max_rect();
                                             ui.painter().rect_filled(cell, 0.0, fill);
                                             ui.add_space(spacing * 0.5);
-                                            if i == 0 {
-                                                let arrow = if collapsed { "▸" } else { "▾" };
-                                                if ui.add(egui::Button::new(arrow).frame(false)).clicked() {
-                                                    if collapsed { self.collapsed_patients.remove(&s.patient_id); }
-                                                    else { self.collapsed_patients.insert(s.patient_id.clone()); }
-                                                    ui.ctx().request_repaint();
+                                            match i {
+                                                0 => patient_name_cell(ui, s, locale, l),
+                                                1 => cell_text(ui, &format!("ID: {}", s.patient_id)),
+                                                8 => {
+                                                    ui.add(egui::Label::new(egui::RichText::new(study_count_label(group.studies.len(), l)).strong().small()).truncate());
                                                 }
-                                                icons::sex_watermark(ui, cell, s.sex);
-                                                ui.vertical(|ui| {
-                                                    ui.spacing_mut().item_spacing.y = 2.0;
-                                                    ui.spacing_mut().interact_size.y = 12.0;
-                                                    ui.add(egui::Label::new(egui::RichText::new(&s.patient).strong()).truncate());
-                                                    let age = age_on(&s.birth, DEMO_TODAY).map_or_else(String::new,
-                                                        |age| format!(" · {age} {}", l.text("J.", "yr")));
-                                                    ui.add(egui::Label::new(egui::RichText::new(format!("*{}{}", display_date(&s.birth, locale), age)).small()).truncate());
-                                                });
-                                            } else if i == 1 {
-                                                ui.add(egui::Label::new(egui::RichText::new(&s.patient_id).strong()).truncate());
-                                            } else if i == 10 {
-                                                ui.add(egui::Label::new(egui::RichText::new(study_count_label(group.studies.len(), l)).small()).truncate());
+                                                _ => {}
                                             }
                                         });
                                     }
@@ -968,8 +1042,10 @@ impl Worklist {
                                     row.set_hovered(false);
                                     row.set_selected(self.selected.contains(&s.id));
                                     row.col(|ui| {
+                                        // Child checkboxes are visibly indented from the patient controls.
+                                        ui.add_space(23.0);
                                         let mut selected = self.selected.contains(&s.id);
-                                        if ui.checkbox(&mut selected, "").changed() {
+                                        if ui.add(egui::Checkbox::without_text(&mut selected)).changed() {
                                             if selected { self.selected.insert(s.id.clone()); } else { self.selected.remove(&s.id); }
                                         }
                                     });
@@ -978,13 +1054,23 @@ impl Worklist {
                                             ui.add_space(spacing * 0.5);
                                             ui.spacing_mut().item_spacing.x = spacing;
                                             match i {
-                                                0 | 1 => {} // Patient details appear only on the group row.
-                                                3 => cell_text(ui, &display_date(s.date, locale)),
-                                                10 => {
+                                                0 => {
+                                                    ui.add_space(8.0);
+                                                    ui.label(egui::RichText::new("▤").color(link));
+                                                    cell_text(ui, s.description);
+                                                }
+                                                1 => cell_text(ui, s.modality),
+                                                2 => cell_text(ui, &study_date_time(s, locale)),
+                                                3 => cell_text(ui, &s.accession),
+                                                4 => cell_text(ui, s.service),
+                                                5 => cell_text(ui, s.physician),
+                                                6 => cell_text(ui, s.location),
+                                                7 => {
                                                     let (status, color) = study_status(s, l, dark, link);
                                                     ui.add(egui::Label::new(egui::RichText::new(status).color(color)).truncate()).on_hover_text(status);
                                                 }
-                                                _ => cell_text(ui, &key(s, i)),
+                                                8 => study_count_badge(ui, s, l),
+                                                _ => {}
                                             }
                                         });
                                     }
@@ -1202,9 +1288,21 @@ mod tests{
         let small = column_widths(&layout, 600.0, 7.0);
         assert_eq!(small, MIN_COLUMN_WIDTHS);
         let large = column_widths(&layout, 1900.0, 7.0);
-        assert!((large.iter().sum::<f32>() + 77.0 - 1900.0).abs() < 0.1);
+        assert!((large.iter().sum::<f32>() + 7.0 * COLUMN_COUNT as f32 - 1900.0).abs() < 0.1);
         assert!(large[1] > small[1]);
         assert_eq!(large[0], small[0]);
+    }
+
+    #[test]
+    fn demo_series_counts_and_combined_date_sorting() {
+        let rows = demo_studies();
+        assert_eq!(study_counts(&rows[0]), "5/143");
+        assert_eq!(study_counts(&rows[5]), "8/256");
+        assert!(rows.iter().all(|s| s.series > 0 && s.instances >= s.series));
+        assert_eq!(study_date_time(&rows[0], chrono::Locale::de_DE), "04.12.2026, 08:14");
+        assert!(study_sort_key(&rows[10], 2) < study_sort_key(&rows[0], 2));
+        assert!(study_sort_key(&rows[0], 8) < study_sort_key(&rows[5], 8));
+        assert_eq!(study_sort_key(&rows[5], 0), study_sort_key(&rows[3], 0));
     }
 
     #[test]
@@ -1322,13 +1420,13 @@ mod tests{
     fn gapless_cells_preserve_width_and_overflow_after_reordering() {
         let mut layout = ColumnLayout::default();
         for available in [600.0, 1700.0] {
-            layout.move_column(0, 10);
+            layout.move_column(0, COLUMN_COUNT - 1);
             let original = column_widths(&layout, available, 7.0);
             let drawn = gapless_widths(original, &layout.order, 7.0);
             assert!((table_extent(&original, 7.0) - table_extent(&drawn, 0.0)).abs() < 0.1);
             assert_eq!(needs_horizontal_scroll(&original, 7.0, available),
                 needs_horizontal_scroll(&drawn, 0.0, available));
-            let last = layout.order[10] + 1;
+            let last = layout.order[COLUMN_COUNT - 1] + 1;
             assert_eq!(drawn[last], original[last] + 3.5);
         }
     }
@@ -1341,15 +1439,15 @@ mod tests{
             let widths = column_widths(&layout, available, 7.0);
             assert!((table_extent(&widths, 7.0) - available).abs() < 0.1);
             assert!(!needs_horizontal_scroll(&widths, 7.0, available));
-            assert_eq!(widths[5], 60.0);
+            assert_eq!(widths[2], 88.0);
         }
     }
 
     #[test]
     fn fixed_columns_fill_right_edge_without_overwriting_preferences() {
         let mut layout = ColumnLayout::default();
-        for i in 0..11 { layout.widths[i] = Some(MIN_COLUMN_WIDTHS[i+1]); }
-        layout.move_column(0, 10);
+        for i in 0..COLUMN_COUNT { layout.widths[i] = Some(MIN_COLUMN_WIDTHS[i+1]); }
+        layout.move_column(0, COLUMN_COUNT - 1);
         let widths = column_widths(&layout, 1700.0, 7.0);
         assert!((table_extent(&widths, 7.0) - 1700.0).abs() < 0.1);
         assert!(widths[1] > MIN_COLUMN_WIDTHS[1]);
@@ -1379,10 +1477,10 @@ mod tests{
     }
 
     #[test]
-    fn patient_row_height_reserves_both_lines() {
-        assert_eq!(study_row_height(14.0, 12.0), 40.0);
-        assert!(study_row_height(20.0, 16.0) >= 46.0);
-        assert!(study_row_height(14.0, 8.0) >= 36.0);
+    fn compact_row_height_reserves_controls_and_text() {
+        assert_eq!(study_row_height(14.0, 12.0), 32.0);
+        assert_eq!(study_row_height(20.0, 16.0), 32.0);
+        assert_eq!(study_row_height(24.0, 16.0), 36.0);
     }
 
     #[test]
@@ -1400,12 +1498,12 @@ mod tests{
     #[test]
     fn live_resize_is_relative_to_original_width_and_clamped() {
         let drag = ColumnDrag {
-            source: 2, gesture: ColumnGesture::Resize { width: 80.0 },
+            source: 2, gesture: ColumnGesture::Resize { width: 140.0 },
             origin_x: 100.0, last_x: 100.0,
             original: ColumnLayout::default(), centers: vec![],
         };
-        assert_eq!(drag.preview(120.0).widths[2], Some(100.0));
-        assert_eq!(drag.preview(140.0).widths[2], Some(120.0));
+        assert_eq!(drag.preview(120.0).widths[2], Some(160.0));
+        assert_eq!(drag.preview(140.0).widths[2], Some(180.0));
         assert_eq!(drag.preview(100.0).widths[2], None);
         assert_eq!(drag.preview(0.0).widths[2], Some(MIN_COLUMN_WIDTHS[3]));
         assert_eq!(drag.preview(2000.0).widths[2], Some(900.0));
@@ -1434,8 +1532,8 @@ mod tests{
         assert_eq!(&layout.order[..4], &[1,2,3,0]);
         layout.move_column(0, 1);
         assert_eq!(layout.order, DEFAULT_ORDER);
-        layout.widths[2] = Some(120.0);
-        assert_eq!(column_widths(&layout, 1600.0, 7.0)[3], 120.0);
+        layout.widths[2] = Some(145.0);
+        assert_eq!(column_widths(&layout, 1600.0, 7.0)[3], 145.0);
         let mut invalid = layout.clone();
         invalid.order[0] = 999;
         invalid.widths[2] = Some(1.0);
@@ -1444,6 +1542,10 @@ mod tests{
         assert_eq!(invalid.widths[2], Some(MIN_COLUMN_WIDTHS[3]));
         let old: Library = serde_json::from_str(r#"{"groups":[],"dark":true}"#).unwrap();
         assert_eq!(old.columns, ColumnLayout::default());
+        let legacy: Library = serde_json::from_str(r#"{"groups":[{"name":"Keep","filters":[]}],"dark":true,"columns":{"order":[0,1,2,3,4,5,6,7,8,9,10],"widths":[null,null,null,null,null,null,null,null,null,null,null]}}"#).unwrap();
+        assert_eq!(legacy.columns, ColumnLayout::default());
+        assert_eq!(legacy.groups[0].name, "Keep");
+        assert_eq!(legacy.dark, Some(true));
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("worklists.json");
         let library = Library { columns: layout.clone(), ..Library::default() };

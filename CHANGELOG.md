@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.18 – compact hierarchical worklist (unreleased)
+
+- Shared patient/study name column, single-line patient demographics, inline patient ID and study count.
+- Indented child selection, study icon, combined regional study date/time and synthetic series/instance badges.
+- Preserve status, patient colors, uniform study rows, selection behavior and hover tooltip.
+- Migrate obsolete 11-column layouts to the new default without discarding filters or preferences; new columns remain reorderable/resizable.
+- Add count, sorting and migration regression coverage.
+
+CI and visual validation pending.
+
 ## 0.1.17 – left-aligned tooltip descriptions (unreleased)
 
 - Fix centered study descriptions in the collapsed-patient tooltip using an explicitly left-aligned layout cell.
