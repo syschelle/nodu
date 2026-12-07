@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.18 compact hierarchy
+
+Regression coverage: synthetic series/instance counts, chronological combined date/time sorting, numeric count sorting, compact row height, old 11-column layout migration preserving filters and theme, new nine-column resizing/reordering and FullHD sizing. Manual Windows acceptance pending: check patient demographics and ID inline, child description and checkbox indentation, uniform study background, full blue patient bands, series/instance badges, status column, tooltip, both themes, FullHD at 100%/125%, column customization and scrolling. CI/CodeQL pending. All counters and patients are synthetic.
+
 ## v0.1.17 tooltip description alignment
 
 A headless egui layout regression test checks that short and wrapped descriptions start at the same left edge and reserve the same measured column width, with an 8-point gap before the next column. Existing tooltip-width and hover tests remain. Manual Windows acceptance pending: collapse TEST-04 in CT today and verify that both the short and long descriptions begin at the same x-position; status text, tooltip size, hover behavior, regional dates, and theme colors remain unchanged. CI and CodeQL pending.

@@ -31,3 +31,5 @@ Version 0.1.15 adds chrono (localized date formatting, default features disabled
 Version 0.1.16 changes only synthetic worklist presentation and transient hover state. No new dependencies, network access or persisted patient information. Hover state clears on filter changes.
 
 Version 0.1.17 corrects tooltip text alignment only. No new dependencies, storage or network behavior.
+
+Version 0.1.18 changes synthetic worklist presentation only. Series/instance counts are synthetic, not queried DICOM metadata. No new dependencies, network access or patient data persistence. Legacy column settings are migrated independently of saved filters.
