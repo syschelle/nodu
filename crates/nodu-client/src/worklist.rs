@@ -1113,16 +1113,15 @@ impl Worklist {
             ui.separator();
             let mut choice = None;
             let mut action = None;
-            let favorite_count = self.library.groups.iter().flat_map(|g| &g.filters).filter(|f| f.favorite).count();
-            egui::CollapsingHeader::new(format!("{} [{favorite_count}]", l.text("Favoriten", "Favorites")))
+            let has_favorites = self.library.groups.iter().any(|g| g.filters.iter().any(|f| f.favorite));
+            egui::CollapsingHeader::new(l.text("Favoriten", "Favorites"))
                 .id_salt("favorite_worklists").default_open(true)
                 .icon(|ui, openness, response| icons::paint_favorite(ui, response.rect, openness > 0.5))
                 .show(ui, |ui| {
-                if favorite_count == 0 { ui.small(l.text("Keine Favoriten", "No favorites")); }
+                if !has_favorites { ui.small(l.text("Keine Favoriten", "No favorites")); }
                 for (i, g) in self.library.groups.iter().enumerate() {
-                    let count = g.filters.iter().filter(|f| f.favorite).count();
-                    if count == 0 { continue; }
-                    egui::CollapsingHeader::new(counted_label(&g.name, count))
+                    if !g.filters.iter().any(|f| f.favorite) { continue; }
+                    egui::CollapsingHeader::new(&g.name)
                         .id_salt(("favorite_group", i)).default_open(true).show(ui, |ui| {
                             for (j, f) in g.filters.iter().enumerate().filter(|(_, f)| f.favorite) {
                                 ui.push_id(("favorite", i, j), |ui| {
