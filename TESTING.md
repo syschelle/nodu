@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.21 favorites and worklist management
+
+Tests cover persistent favorite toggles without losing unsaved criteria or selected studies, duplicate/edit/move/delete behavior, active index adjustment, and failure atomicity. Manual acceptance pending: New search above collapsible Favorites, no Worklist/All studies shortcuts, hover/right-click menus only on saved sidebar lists, move pointer into popup and leave, click favorite/remove from either section or title star, edit/duplicate/delete with confirmation and cancel, restart persistence, Objects column and unchanged badge tooltip, both languages/themes. CI and CodeQL pending.
+
 ## v0.1.20 new worklist dialog
 
 Tests cover existing/new group creation, duplicate names, required fields, atomic failure, cancel semantics (dialog copy), persistence round-trip, favorite/description and legacy filters. Manual acceptance pending: click Worklists +, inspect existing groups, create in Radiologie, create a new group and worklist together, edit/remove/add criteria and AND/OR/free text, verify count and favorite, cancel/close/Escape, duplicate validation and restart persistence in both themes and languages. The predefined demo section remains separate. CI and CodeQL pending.

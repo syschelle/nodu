@@ -668,10 +668,89 @@ fn primary_button(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
 
 struct SaveDialog {
     create_new: bool,
+    edit_target: Option<(usize, usize)>,
     filter: Filter,
     group: Option<usize>,
     new_group: String,
     error: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListAction { Favorite, Edit, Duplicate, Delete }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ListKey { favorite_section: bool, index: (usize, usize) }
+
+struct ListHover {
+    key: ListKey,
+    since: f64,
+    popup: Option<egui::Rect>,
+    dismissed: bool,
+}
+
+impl ListHover {
+    fn contains_popup(&self, pos: egui::Pos2) -> bool {
+        self.popup.is_some_and(|rect| rect.expand(5.0).contains(pos))
+    }
+}
+
+fn list_menu(response: &egui::Response, key: ListKey, favorite: bool,
+    hover: &mut Option<ListHover>, l: Language) -> Option<ListAction> {
+    let (pointer, now, pressed, escape) = response.ctx.input(|input| (
+        input.pointer.hover_pos(), input.time, input.pointer.any_down(), input.key_pressed(egui::Key::Escape)));
+    let over_row = pointer.is_some_and(|pos| response.interact_rect.contains(pos))
+        && response.hovered();
+    // A popup belonging to another row must not trigger the menu beneath it.
+    if hover.as_ref().is_some_and(|h| h.key != key
+        && pointer.is_some_and(|pos| h.contains_popup(pos))) { return None; }
+    let over_popup = hover.as_ref().is_some_and(|h| h.key == key
+        && pointer.is_some_and(|pos| h.contains_popup(pos)));
+    if !over_row && !over_popup {
+        if hover.as_ref().is_some_and(|h| h.key == key) { *hover = None; }
+        return None;
+    }
+    if hover.as_ref().is_none_or(|h| h.key != key) {
+        *hover = Some(ListHover { key, since: now, popup: None, dismissed: false });
+    }
+    let state = hover.as_mut()?;
+    if response.secondary_clicked() {
+        state.since = now - PATIENT_HOVER_DELAY;
+        state.dismissed = false;
+    } else if response.clicked() || escape {
+        state.dismissed = true;
+        state.popup = None;
+    }
+    if state.dismissed { return None; }
+    let remaining = (PATIENT_HOVER_DELAY - (now - state.since)).max(0.0);
+    if remaining > 0.0 {
+        if !pressed { response.ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining)); }
+        return None;
+    }
+    if pressed && !over_popup { return None; }
+    let mut action = None;
+    // Open only for a saved sidebar worklist. Anchor to its right edge so
+    // the pointer can move directly into the menu without crossing another row.
+    let popup = egui::Popup::menu(response).open(true)
+        .id(response.id.with("worklist_hover_menu"))
+        .anchor(egui::Rect::from_min_max(response.rect.right_top(), response.rect.right_bottom()))
+        .show(|ui| {
+            if ui.button(if favorite { l.text("★  Aus Favoriten entfernen", "★  Remove from favorites") }
+                else { l.text("☆  Zu Favoriten hinzufügen", "☆  Add to favorites") }).clicked() {
+                action = Some(ListAction::Favorite);
+            }
+            ui.separator();
+            if ui.button(l.text("Arbeitsliste bearbeiten", "Edit worklist")).clicked() { action = Some(ListAction::Edit); }
+            if ui.button(l.text("Arbeitsliste duplizieren", "Duplicate worklist")).clicked() { action = Some(ListAction::Duplicate); }
+            if ui.button(egui::RichText::new(l.text("Arbeitsliste löschen", "Delete worklist"))
+                .color(ui.visuals().error_fg_color)).clicked() { action = Some(ListAction::Delete); }
+        });
+    state.popup = popup.map(|output| output.response.rect);
+    if action.is_some() {
+        state.dismissed = true;
+        state.popup = None;
+        response.ctx.request_repaint();
+    }
+    action
 }
 
 pub struct Worklist {
@@ -683,6 +762,9 @@ pub struct Worklist {
     collapsed_patients: BTreeSet<String>,
     regional_locale: Option<String>,
     patient_hover: Option<PatientHover>,
+    list_hover: Option<ListHover>,
+    delete_target: Option<(usize, usize)>,
+    delete_error: String,
 }
 impl Worklist {
     pub fn new(path: Option<PathBuf>) -> Self {
@@ -695,7 +777,7 @@ impl Worklist {
         let draft = active.map(|(i,j)|library.groups[i].filters[j].clone()).unwrap_or_default();
         Self { library,path,load_error,notice,applied:draft.clone(),draft,active,demo:false,rows:demo_studies(),
             selected:BTreeSet::new(),sort:2,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None,
-            collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale(), patient_hover:None }
+            collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale(), patient_hover:None, list_hover:None, delete_target:None, delete_error:String::new() }
     }
     pub fn preferences(&self) -> (Option<bool>, Option<Language>) { (self.library.dark,self.library.language) }
     pub fn set_preferences(&mut self, dark: bool, language: Language) {
@@ -736,49 +818,178 @@ impl Worklist {
         }
         self.patient_hover = None;
         self.dialog = Some(SaveDialog {
-            create_new, filter,
+            create_new, filter, edit_target: None,
             group: self.active.map(|x| x.0).or((!self.library.groups.is_empty()).then_some(0)),
             new_group: String::new(), error: String::new(),
         });
     }
-    fn sidebar(&mut self,ui:&mut egui::Ui,l:Language) {
-        if ui.button(if self.collapsed {"»"}else{"«"}).on_hover_text(l.text("Seitenleiste umschalten","Toggle sidebar")).clicked(){self.collapsed= !self.collapsed;}
-        if self.collapsed {return;}
-        egui::ScrollArea::vertical().show(ui,|ui|{
-            if ui.selectable_label(!self.demo && self.active.is_some(),"▤  Worklist").clicked(){
-                if let Some((i,j))=self.library.groups.iter().enumerate().find_map(|(i,g)| (!g.filters.is_empty()).then_some((i,0))){self.open_filter((i,j));}
+    fn filter_at(&self, index: (usize, usize)) -> Option<&Filter> {
+        self.library.groups.get(index.0)?.filters.get(index.1)
+    }
+
+    fn toggle_favorite(&mut self, index: (usize, usize), l: Language) -> Result<(), String> {
+        let mut library = self.library.clone();
+        let filter = library.groups.get_mut(index.0).and_then(|g| g.filters.get_mut(index.1))
+            .ok_or(l.text("Arbeitsliste nicht gefunden.", "Worklist not found."))?;
+        filter.favorite = !filter.favorite;
+        let favorite = filter.favorite;
+        self.commit(library)?;
+        if self.active == Some(index) {
+            // Do not lose unsaved criteria or selection when toggling metadata.
+            self.draft.favorite = favorite;
+            self.applied.favorite = favorite;
+        }
+        Ok(())
+    }
+
+    fn start_list_action(&mut self, index: (usize, usize), action: ListAction, l: Language) {
+        let Some(mut filter) = self.filter_at(index).cloned() else { return; };
+        self.patient_hover = None;
+        match action {
+            ListAction::Favorite => {
+                if let Err(e) = self.toggle_favorite(index, l) { self.notice = e; }
             }
-            if ui.button(counted_label(l.text("▱  Alle Studien","▱  All studies"), self.rows.len())).clicked(){self.blank(false);self.draft.name=l.text("Alle Studien","All studies").into();self.criteria_open=false;self.search();}
-            if ui.button(l.text("⌕  Neue Suche","⌕  New search")).clicked(){self.blank(false);}
-            ui.separator();
-            ui.horizontal(|ui|{
-                ui.strong(l.text("Arbeitslisten","Worklists"));
-                if ui.small_button("+").on_hover_text(l.text("Neue Arbeitsliste","New worklist")).clicked(){self.begin_save(true);}
-            });
-            let mut choice=None;
-            for (i,g) in self.library.groups.iter().enumerate(){
-                egui::CollapsingHeader::new(&g.name).id_salt(("group",i)).default_open(true).show(ui,|ui|{
-                    for (j,f) in g.filters.iter().enumerate(){
-                        let text=counted_label(&f.name, self.count(f));
-                        if ui.selectable_label(self.active==Some((i,j)),text).on_hover_text(if f.description.trim().is_empty() { &f.name } else { &f.description }).clicked(){choice=Some((i,j));}
+            ListAction::Edit | ListAction::Duplicate => {
+                let duplicate = action == ListAction::Duplicate;
+                if duplicate {
+                    let stem = format!("{} {}", filter.name, l.text("(Kopie)", "(copy)"));
+                    let mut name = stem.clone();
+                    let mut suffix = 2;
+                    while self.library.groups[index.0].filters.iter().any(|f| f.name.to_lowercase() == name.to_lowercase()) {
+                        name = format!("{stem} {suffix}");
+                        suffix += 1;
                     }
-                    if g.filters.is_empty(){ui.small(l.text("Keine Filter","No filters"));}
+                    filter.name = name;
+                    filter.favorite = false;
+                }
+                self.dialog = Some(SaveDialog {
+                    create_new: duplicate, edit_target: (!duplicate).then_some(index),
+                    filter, group: Some(index.0), new_group: String::new(), error: String::new(),
+                });
+            }
+            ListAction::Delete => {
+                self.delete_target = Some(index);
+                self.delete_error.clear();
+            }
+        }
+    }
+
+    fn delete_worklist(&mut self, index: (usize, usize), l: Language) -> Result<(), String> {
+        let mut library = self.library.clone();
+        let group = library.groups.get_mut(index.0)
+            .ok_or(l.text("Arbeitsliste nicht gefunden.", "Worklist not found."))?;
+        if index.1 >= group.filters.len() {
+            return Err(l.text("Arbeitsliste nicht gefunden.", "Worklist not found.").into());
+        }
+        group.filters.remove(index.1);
+        self.commit(library)?;
+        if self.active == Some(index) {
+            self.blank(false);
+        } else if let Some((g, j)) = self.active {
+            if g == index.0 && j > index.1 { self.active = Some((g, j - 1)); }
+        }
+        self.list_hover = None;
+        self.notice = l.text("Arbeitsliste gelöscht", "Worklist deleted").into();
+        Ok(())
+    }
+
+    fn delete_window(&mut self, ctx: &egui::Context, l: Language) {
+        let Some(index) = self.delete_target else { return; };
+        let Some(name) = self.filter_at(index).map(|f| f.name.clone()) else {
+            self.delete_target = None;
+            return;
+        };
+        let mut confirm = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::unique("delete_worklist")).show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.heading(l.text("Arbeitsliste löschen", "Delete worklist"));
+            ui.label(format!("{} „{name}“?", l.text("Arbeitsliste wirklich löschen:", "Delete worklist")));
+            ui.small(l.text("Nur die Arbeitslistendefinition wird gelöscht, keine Patienten oder Studien.",
+                "Only the worklist definition is deleted, not patients or studies."));
+            if !self.delete_error.is_empty() { ui.colored_label(ui.visuals().error_fg_color, &self.delete_error); }
+            ui.separator();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                confirm = ui.button(egui::RichText::new(l.text("Löschen", "Delete")).color(ui.visuals().error_fg_color)).clicked();
+                cancel = ui.button(l.text("Abbrechen", "Cancel")).clicked();
+            });
+        });
+        if cancel || modal.should_close() { self.delete_target = None; }
+        else if confirm {
+            match self.delete_worklist(index, l) {
+                Ok(()) => self.delete_target = None,
+                Err(e) => self.delete_error = e,
+            }
+        }
+    }
+
+    fn sidebar(&mut self, ui: &mut egui::Ui, l: Language) {
+        if ui.button(if self.collapsed {"»"}else{"«"}).on_hover_text(l.text("Seitenleiste umschalten","Toggle sidebar")).clicked() {
+            self.collapsed = !self.collapsed;
+            self.list_hover = None;
+        }
+        if self.collapsed { return; }
+        let menu_enabled = self.dialog.is_none() && self.delete_target.is_none();
+        if !menu_enabled { self.list_hover = None; }
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            if primary_button(ui, l.text("⌕  Neue Suche", "⌕  New search"), ui.available_width()).clicked() {
+                self.blank(false);
+                self.list_hover = None;
+            }
+            ui.separator();
+            let mut choice = None;
+            let mut action = None;
+            let favorite_count = self.library.groups.iter().flat_map(|g| &g.filters).filter(|f| f.favorite).count();
+            egui::CollapsingHeader::new(format!("★  {} [{favorite_count}]", l.text("Favoriten", "Favorites")))
+                .id_salt("favorite_worklists").default_open(true).show(ui, |ui| {
+                if favorite_count == 0 { ui.small(l.text("Keine Favoriten", "No favorites")); }
+                for (i, g) in self.library.groups.iter().enumerate() {
+                    for (j, f) in g.filters.iter().enumerate().filter(|(_, f)| f.favorite) {
+                        ui.push_id(("favorite", i, j), |ui| {
+                            ui.horizontal(|ui| {
+                                icons::favorite_star(ui);
+                                let response = ui.selectable_label(self.active == Some((i, j)), counted_label(&f.name, self.count(f)));
+                                if response.clicked() { choice = Some((i, j)); }
+                                if menu_enabled {
+                                    if let Some(a) = list_menu(&response, ListKey { favorite_section: true, index: (i, j) }, f.favorite, &mut self.list_hover, l) {
+                                        action = Some(((i, j), a));
+                                    }
+                                }
+                            });
+                        });
+                    }
+                }
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.strong(l.text("Arbeitslisten", "Worklists"));
+                if ui.small_button("+").on_hover_text(l.text("Neue Arbeitsliste", "New worklist")).clicked() {
+                    self.begin_save(true);
+                }
+            });
+            for (i, g) in self.library.groups.iter().enumerate() {
+                egui::CollapsingHeader::new(&g.name).id_salt(("group", i)).default_open(true).show(ui, |ui| {
+                    for (j, f) in g.filters.iter().enumerate() {
+                        ui.push_id(("worklist", i, j), |ui| {
+                            let response = ui.selectable_label(self.active == Some((i, j)), counted_label(&f.name, self.count(f)));
+                            if response.clicked() { choice = Some((i, j)); }
+                            if menu_enabled {
+                                if let Some(a) = list_menu(&response, ListKey { favorite_section: false, index: (i, j) }, f.favorite, &mut self.list_hover, l) {
+                                    action = Some(((i, j), a));
+                                }
+                            }
+                        });
+                    }
+                    if g.filters.is_empty() { ui.small(l.text("Keine Filter", "No filters")); }
                 });
             }
             ui.separator();
-            ui.strong(l.text("Demolisten","Demo lists"));
-            if ui.selectable_label(self.demo,counted_label(l.text("Fallbesprechung","Case review"), self.demo_count())).clicked(){self.blank(true);}
-            ui.separator();
-            ui.strong(l.text("Favoriten","Favorites"));
-            for (i,g) in self.library.groups.iter().enumerate(){
-                for (j,f) in g.filters.iter().enumerate().filter(|(_,f)|f.favorite){
-                    ui.horizontal(|ui| {
-                        icons::favorite_star(ui);
-                        if ui.selectable_label(self.active==Some((i,j)),counted_label(&f.name, self.count(f))).clicked(){choice=Some((i,j));}
-                    });
-                }
+            ui.strong(l.text("Demolisten", "Demo lists"));
+            if ui.selectable_label(self.demo, counted_label(l.text("Fallbesprechung", "Case review"), self.demo_count())).clicked() {
+                self.blank(true);
             }
-            if let Some(index)=choice{self.open_filter(index);}
+            if let Some(index) = choice { self.open_filter(index); }
+            if let Some((index, action)) = action { self.start_list_action(index, action, l); }
         });
     }
     fn criterion_ui(ui:&mut egui::Ui,i:usize,c:&mut Criterion,l:Language)->bool{
@@ -858,7 +1069,7 @@ impl Worklist {
         let headers = [l.text("Studienname", "Study name"), l.text("Modalität", "Modality"),
             l.text("Studiendatum", "Study date"), "Accession", l.text("Anf. Stelle", "Requesting service"),
             l.text("Anf. Arzt", "Requesting physician"), l.text("Ort", "Location"),
-            l.text("Status", "Status"), l.text("Serien / Instanzen", "Series / instances")];
+            l.text("Status", "Status"), l.text("Objekte", "Objects")];
 
         // Reserve the footer before laying out the table; never let a scroll area overlap it.
         egui::Panel::bottom("worklist_footer").exact_size(48.0).resizable(false).show(ui, |ui| {
@@ -1198,7 +1409,23 @@ impl Worklist {
         egui::CentralPanel::default().show(ui, |ui| {
             let title = if self.demo { l.text("Fallbesprechung", "Case review") }
                 else if self.draft.name.is_empty() { l.text("Neue Suche", "New search") } else { &self.draft.name };
-            ui.heading(counted_label(&format!("Worklist – {title}"), self.matching_rows().count()));
+            let heading = counted_label(&format!("Worklist – {title}"), self.matching_rows().count());
+            ui.horizontal(|ui| {
+                ui.heading(heading);
+                if let Some(index) = self.active {
+                    if let Some(favorite) = self.filter_at(index).map(|f| f.favorite) {
+                        let star = if favorite { "★" } else { "☆" };
+                        let color = if favorite {
+                            if ui.visuals().dark_mode { egui::Color32::from_rgb(240,185,52) } else { egui::Color32::from_rgb(168,111,0) }
+                        } else { ui.visuals().text_color() };
+                        if ui.add(egui::Button::new(egui::RichText::new(star).color(color)).frame(false))
+                            .on_hover_text(if favorite { l.text("Aus Favoriten entfernen", "Remove from favorites") }
+                                else { l.text("Zu Favoriten hinzufügen", "Add to favorites") }).clicked() {
+                            if let Err(e) = self.toggle_favorite(index, l) { self.notice = e; }
+                        }
+                    }
+                }
+            });
             self.criteria(ui, l);
             ui.horizontal(|ui| {
                 let buttons = 105.0 + 145.0 + 115.0 + ui.spacing().item_spacing.x * 3.0;
@@ -1214,12 +1441,14 @@ impl Worklist {
             self.table(ui, l);
         });
         self.save_window(ui.ctx(), l);
+        self.delete_window(ui.ctx(), l);
     }
     fn save_window(&mut self, ctx: &egui::Context, l: Language) {
         let Some(mut d) = self.dialog.take() else { return; };
         let mut save = false;
         let mut cancel = false;
         let title = if d.create_new { l.text("Neue Arbeitsliste", "New worklist") }
+            else if d.edit_target.is_some() { l.text("Arbeitsliste bearbeiten", "Edit worklist") }
             else { l.text("Filter speichern", "Save filter") };
         let modal = egui::Modal::new(egui::Id::unique("save_worklist")).show(ctx, |ui| {
             let width = (ctx.content_rect().width() - 48.0).clamp(280.0, 620.0);
@@ -1317,25 +1546,38 @@ impl Worklist {
             library.groups.push(Group { name: new_group.into(), filters: Vec::new() });
             library.groups.len() - 1
         };
-        let group = &mut library.groups[i];
-        let existing = group.filters.iter().position(|f| f.name.to_lowercase() == name.to_lowercase());
-        if existing.is_some_and(|j| d.create_new || self.active != Some((i, j))) {
+        let existing = library.groups[i].filters.iter().position(|f| f.name.to_lowercase() == name.to_lowercase());
+        let allowed_target = d.edit_target.or(if d.create_new { None } else { self.active });
+        if existing.is_some_and(|j| allowed_target != Some((i, j))) {
             return Err(l.text("Arbeitslistenname in dieser Gruppe bereits vorhanden.",
                 "Worklist name already exists in this group.").into());
         }
         let mut filter = d.filter.clone();
         filter.name = name.into();
         filter.description = filter.description.trim().to_owned();
-        let j = if let Some(j) = existing {
-            group.filters[j] = filter;
+        let j = if let Some((source_group, source_index)) = d.edit_target {
+            if library.groups.get(source_group).and_then(|g| g.filters.get(source_index)).is_none() {
+                return Err(l.text("Arbeitsliste nicht gefunden.", "Worklist not found.").into());
+            }
+            if source_group == i {
+                library.groups[i].filters[source_index] = filter;
+                source_index
+            } else {
+                library.groups[source_group].filters.remove(source_index);
+                library.groups[i].filters.push(filter);
+                library.groups[i].filters.len() - 1
+            }
+        } else if let Some(j) = existing {
+            library.groups[i].filters[j] = filter;
             j
         } else {
-            group.filters.push(filter);
-            group.filters.len() - 1
+            library.groups[i].filters.push(filter);
+            library.groups[i].filters.len() - 1
         };
         // One atomic persistence operation for the group and worklist.
         self.commit(library)?;
         self.open_filter((i, j));
+        self.list_hover = None;
         self.notice = l.text("Arbeitsliste lokal gespeichert", "Worklist saved locally").into();
         Ok(())
     }
@@ -1715,6 +1957,57 @@ mod tests{
         assert!(state.save_dialog(&dialog, Language::German).is_err());
         assert_eq!(state.library.groups.len(), 3);
         assert_eq!(state.active, Some((0, 0)));
+    }
+
+    #[test]
+    fn favorites_edit_duplicate_and_delete_keep_saved_filters_consistent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("worklists.json");
+        let mut state = Worklist::new(Some(path.clone()));
+        state.draft.query = "unsaved".into();
+        state.selected.insert("STUDY-01".into());
+        state.toggle_favorite((0, 0), Language::English).unwrap();
+        assert!(state.library.groups[0].filters[0].favorite);
+        assert!(state.draft.favorite && state.applied.favorite);
+        assert_eq!(state.draft.query, "unsaved");
+        assert!(state.selected.contains("STUDY-01"));
+        state.toggle_favorite((0, 0), Language::English).unwrap();
+        assert!(!state.library.groups[0].filters[0].favorite);
+        state.start_list_action((0, 1), ListAction::Duplicate, Language::English);
+        let duplicate = state.dialog.take().unwrap();
+        assert!(duplicate.create_new && duplicate.edit_target.is_none());
+        assert_eq!(duplicate.filter.name, "CR heute (copy)");
+        state.save_dialog(&duplicate, Language::English).unwrap();
+        assert_eq!(state.library.groups[0].filters.len(), 4);
+        state.start_list_action((0, 1), ListAction::Edit, Language::English);
+        let mut edit = state.dialog.take().unwrap();
+        edit.filter.name = "CR renamed".into();
+        state.save_dialog(&edit, Language::English).unwrap();
+        assert_eq!(state.library.groups[0].filters.len(), 4);
+        assert_eq!(state.library.groups[0].filters[1].name, "CR renamed");
+        state.start_list_action((0, 1), ListAction::Edit, Language::English);
+        let mut move_dialog = state.dialog.take().unwrap();
+        move_dialog.group = Some(2);
+        state.save_dialog(&move_dialog, Language::English).unwrap();
+        assert_eq!(state.library.groups[0].filters.len(), 3);
+        assert_eq!(state.active, Some((2, 2)));
+        state.delete_worklist((2, 0), Language::English).unwrap();
+        assert_eq!(state.active, Some((2, 1)));
+        state.delete_worklist((2, 1), Language::English).unwrap();
+        assert!(state.active.is_none());
+        let saved = load_library(&path).unwrap();
+        assert_eq!(saved.groups[0].filters.len(), 3);
+        assert_eq!(saved.groups[2].filters.len(), 1);
+    }
+
+    #[test]
+    fn favorite_failure_does_not_change_live_state() {
+        let mut state = Worklist::new(None);
+        assert!(state.toggle_favorite((0, 0), Language::German).is_err());
+        assert!(!state.library.groups[0].filters[0].favorite);
+        assert!(!state.draft.favorite && !state.applied.favorite);
+        assert!(state.delete_worklist((0, 0), Language::German).is_err());
+        assert_eq!(state.library.groups[0].filters.len(), 3);
     }
 
     #[test]
