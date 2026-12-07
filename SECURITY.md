@@ -41,3 +41,5 @@ Version 0.1.20 adds an optional local worklist description field and modal editi
 Version 0.1.21 adds local management of synthetic worklist definitions only. Deletion requires confirmation and does not delete studies or patient data. Atomic persistence and malformed-file protection are retained. No new dependencies or network access.
 
 Version 0.1.22 adds local search-field preferences and synthetic metadata only. No live archive discovery, real patient data, network requests or new dependencies. Existing atomic persistence and malformed-file protection retained.
+
+Version 0.1.23 changes sidebar heading labels only. No new dependencies, storage or network behavior.

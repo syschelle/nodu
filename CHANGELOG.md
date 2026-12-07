@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.23 – favorite result counts (unreleased)
+
+- Remove favorite-list counts from Favorites and favorite group headings.
+- Keep matching study counts on individual worklists, including favorites.
+
+CI and visual validation pending.
+
 ## 0.1.22 – grouped favorites and configurable search form (unreleased)
 
 - Replace unsupported star glyphs with native vector icons.

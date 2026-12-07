@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.23 favorite headings
+
+Manual acceptance pending: the Favorites heading and every favorite group name have no numeric suffix, in both languages and themes. Individual favorite and regular worklist labels retain their matching study counts, including zero. Add/remove a favorite and confirm empty groups remain hidden. Existing result-count regression tests remain applicable. CI and CodeQL pending.
+
 ## v0.1.22 grouped favorites and configurable search
 
 Regression coverage: combined name/PID, synthetic issuer/UID/AET/archive/status filters, date normalization, search-field deduplication and persistence, legacy configuration defaults. Manual acceptance pending: vector stars in header, sidebar and menu in both themes; favorite group expansion and count; responsive 1/2/3-column form, calendar and dropdowns, hidden criteria indicator, advanced mode, field visibility/reordering and cancellation, restart persistence and unchanged worklist table. Dates and archive metadata synthetic only. CI and CodeQL pending.
