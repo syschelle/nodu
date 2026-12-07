@@ -27,3 +27,5 @@ Version 0.1.13 changes only table presentation and locally generated, cached gen
 Version 0.1.14 changes worklist presentation only. No new dependencies, storage fields or network access.
 
 Version 0.1.15 adds chrono (localized date formatting, default features disabled) and sys-locale (system locale retrieval). No network access or patient data persistence added. Synthetic study keys are distinct from patient IDs. Real DICOM integration must use issuer-qualified patient identifiers and Study Instance UIDs before clinical workflows; demo grouping is not a clinical identity resolution mechanism.
+
+Version 0.1.16 changes only synthetic worklist presentation and transient hover state. No new dependencies, network access or persisted patient information. Hover state clears on filter changes.

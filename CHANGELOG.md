@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.16 – uniform study backgrounds and reliable patient tooltip (unreleased)
+
+- Disable alternating and passive hover shading of study rows; keep patient bands and selected-study feedback.
+- Trigger collapsed-patient tooltip using the visible full-width row rectangle and explicit 500 ms dwell, not the combined cell response.
+- Schedule a repaint when the pointer is stationary; retain the tooltip while hovering its popup area and clear on filter changes.
+- Preserve measured tooltip column widths, compact gaps, localized dates and colored status text.
+- Correct singular study count labels in both languages; add hover timing and retention tests.
+
+CI and visual validation pending.
+
 ## 0.1.15 – grouped patient worklist (unreleased)
 
 - Group matching studies under a single patient row with independent study selection and tri-state patient selection.
