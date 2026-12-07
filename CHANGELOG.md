@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.21 – favorites and worklist management (unreleased)
+
+- Move New search to the top, then collapsible Favorites; remove redundant Worklist and All studies navigation entries.
+- Hover/right-click saved sidebar worklists for favorite toggle, edit, duplicate and delete; deletion requires confirmation. Header star toggles the active saved list.
+- Persist favorite and list changes atomically; preserve current draft and selection when toggling favorites.
+- Rename Series / instances to Objects; keep counts and explanatory tooltip.
+- Add worklist management and persistence regression tests.
+
+CI and visual validation pending.
+
 ## 0.1.20 – new worklist dialog (unreleased)
 
 - Worklists plus button opens a modal for new worklists instead of creating an empty group.
