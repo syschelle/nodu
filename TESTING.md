@@ -1,5 +1,9 @@
 # Testing
 
+## v0.1.16 study backgrounds and patient hover
+
+Regression test covers 500 ms hover delay, popup retention area and singular/plural study labels. Manual acceptance pending: all unselected study rows have identical dark/light background, even in a multi-study patient; patient blue bands unchanged; selection still visible. Collapse TEST-04 and hover the name, ID, count or empty blue area without moving for 500 ms; compact tooltip must appear, include both matching CT studies, measured description width and status text, then disappear outside the row and popup. Expanded patients must never show the study tooltip. Check filter changes, viewport clipping, horizontal and vertical scrolling, both themes, and long-description wrapping. CI/CodeQL and Windows visual validation pending.
+
 ## v0.1.15 grouped worklist
 
 Regression coverage: unique study keys, grouping and filter scope, partial/all group selection, collapsed visible-row count, regional dates and measured tooltip width limits. Manual Windows/macOS acceptance pending: expand/collapse, full-width blue group bands without grid lines, ID only on parent, checkbox tri-state, no duplicate study description, status colors in tooltip and grid, long description grows tooltip until window limit then wraps, short description shrinks it, eight-row compact scroll area, dates in system preferred locale, both themes, resize/reorder and horizontal/vertical scrolling. Groups start expanded. Synthetic data only. CI and CodeQL pending.

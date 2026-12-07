@@ -265,15 +265,46 @@ fn tooltip_widths(natural: [f32; 3], max_width: f32) -> [f32; 3] {
     [natural[0], natural[1].min((max_width - natural[0] - natural[2] - 16.0).max(40.0)), natural[2]]
 }
 
-fn patient_tooltip(response: &egui::Response, studies: &[&Study], l: Language,
-    locale: chrono::Locale, font: egui::FontId, dark: bool, link: egui::Color32) {
+const PATIENT_HOVER_DELAY: f64 = 0.5;
+
+struct PatientHover {
+    patient_id: String,
+    since: f64,
+    anchor: egui::Pos2,
+    popup: Option<egui::Rect>,
+}
+
+impl PatientHover {
+    fn remaining(&self, now: f64) -> f64 {
+        (PATIENT_HOVER_DELAY - (now - self.since)).max(0.0)
+    }
+    fn contains_popup(&self, pointer: egui::Pos2) -> bool {
+        self.popup.is_some_and(|rect| rect.expand(5.0).contains(pointer))
+    }
+}
+
+fn study_count_label(count: usize, l: Language) -> String {
+    format!("{count} {}", if count == 1 { l.text("Studie", "study") } else { l.text("Studien", "studies") })
+}
+
+struct TooltipStyle {
+    locale: chrono::Locale,
+    font: egui::FontId,
+    dark: bool,
+    link: egui::Color32,
+}
+
+fn patient_tooltip(painter: &egui::Painter, id: egui::Id, anchor: egui::Pos2,
+    studies: &[&Study], l: Language, style: &TooltipStyle) -> Option<egui::Rect> {
+    let TooltipStyle { locale, font, dark, link } = style;
+    let ctx = painter.ctx();
     let mut ordered = studies.to_vec();
     ordered.sort_by(|a, b| (a.date, a.time, &a.id).cmp(&(b.date, b.time, &b.id)));
     let entries: Vec<_> = ordered.iter().map(|s| {
-        let (status, color) = study_status(s, l, dark, link);
-        (format!("{}  {}", display_date(s.date, locale), s.time), s.description, status, color)
+        let (status, color) = study_status(s, l, *dark, *link);
+        (format!("{}  {}", display_date(s.date, *locale), s.time), s.description, status, color)
     }).collect();
-    let measure = |text: &str| response.ctx.fonts_mut(|fonts|
+    let measure = |text: &str| ctx.fonts_mut(|fonts|
         fonts.layout_no_wrap(text.to_owned(), font.clone(), egui::Color32::WHITE).size().x);
     let mut natural = [0.0_f32; 3];
     for (date, desc, status, _) in &entries {
@@ -281,14 +312,17 @@ fn patient_tooltip(response: &egui::Response, studies: &[&Study], l: Language,
             natural[i] = natural[i].max(measure(text));
         }
     }
-    let max = (response.ctx.content_rect().width() - 32.0).max(160.0);
+    let max = (ctx.content_rect().width() - 32.0).max(160.0);
     let widths = tooltip_widths(natural, max);
-    let width = widths.iter().sum::<f32>() + 16.0;
-    egui::Tooltip::for_enabled(response).at_pointer().width(width).show(|ui| {
+    let width = (widths.iter().sum::<f32>() + 16.0).max(measure(&study_count_label(studies.len(), l)));
+    // A row consists of multiple independent widgets; do not use their union's
+    // widget ID to decide hover eligibility. The caller owns hover and dwell.
+    egui::Tooltip::always_open(ctx.clone(), painter.layer_id(), id, anchor)
+        .gap(2.0).width(width).show(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 2.0);
         ui.spacing_mut().interact_size.y = 0.0;
         ui.set_max_width(width);
-        ui.small(format!("{} {}", studies.len(), l.text("Studien", "studies")));
+        ui.small(study_count_label(studies.len(), l));
         egui::ScrollArea::vertical().id_salt("patient_studies_tooltip")
             .max_height((8.0 * (font.size + 5.0)).min(ui.ctx().content_rect().height() * 0.6))
             .auto_shrink([true, true]).show(ui, |ui| {
@@ -300,7 +334,7 @@ fn patient_tooltip(response: &egui::Response, studies: &[&Study], l: Language,
                     });
                 }
             });
-    });
+    }).map(|output| output.response.rect)
 }
 
 fn filter_summary(f: &Filter, l: Language) -> String {
@@ -545,6 +579,7 @@ pub struct Worklist {
     column_drag: Option<ColumnDrag>,
     collapsed_patients: BTreeSet<String>,
     regional_locale: Option<String>,
+    patient_hover: Option<PatientHover>,
 }
 impl Worklist {
     pub fn new(path: Option<PathBuf>) -> Self {
@@ -557,7 +592,7 @@ impl Worklist {
         let draft = active.map(|(i,j)|library.groups[i].filters[j].clone()).unwrap_or_default();
         Self { library,path,load_error,notice,applied:draft.clone(),draft,active,demo:false,rows:demo_studies(),
             selected:BTreeSet::new(),sort:4,ascending:true,collapsed:false,criteria_open:active.is_none(),dialog:None,column_drag:None,
-            collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale() }
+            collapsed_patients:BTreeSet::new(), regional_locale:sys_locale::get_locale(), patient_hover:None }
     }
     pub fn preferences(&self) -> (Option<bool>, Option<Language>) { (self.library.dark,self.library.language) }
     pub fn set_preferences(&mut self, dark: bool, language: Language) {
@@ -583,7 +618,7 @@ impl Worklist {
         self.draft=self.library.groups[index.0].filters[index.1].clone();
         self.active=Some(index); self.demo=false; self.criteria_open=false; self.search();
     }
-    fn search(&mut self) {self.applied=self.draft.clone();self.selected.clear();}
+    fn search(&mut self) {self.applied=self.draft.clone();self.selected.clear();self.patient_hover=None;}
     fn blank(&mut self,demo:bool) {
         self.active=None; self.demo=demo; self.criteria_open = !demo; self.draft=Filter::default(); self.search();
     }
@@ -785,7 +820,8 @@ impl Worklist {
                     let link = ui.visuals().hyperlink_color;
                     let small_font = egui::TextStyle::Small.resolve(ui.style());
                     let interaction_id = ui.scope_id().with("worklist_columns");
-                    let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(true)
+                    let mut hover_bands = Vec::new();
+                    let mut builder = TableBuilder::new(ui).id_salt("study_table").striped(false)
                         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
                         .auto_shrink([false, true]).min_scrolled_height(0.0)
                         .vscroll(vertical_scroll)
@@ -868,6 +904,17 @@ impl Worklist {
                                         let cell = ui.max_rect();
                                         let gap = ui.spacing().item_spacing.y * 0.5;
                                         patient_bands.push((cell.top() - gap, cell.bottom() + gap));
+                                        if collapsed {
+                                            // Use the entire patient band, clipped to both scroll axes.
+                                            // The checkbox cell supplies the actual scrolled row position.
+                                            let clip = ui.clip_rect();
+                                            let band = egui::Rect::from_min_max(
+                                                egui::pos2(cell.left(), cell.top().max(clip.top())),
+                                                egui::pos2(cell.left() + table_extent(&widths, 0.0),
+                                                    cell.bottom().min(clip.bottom())))
+                                                .intersect(header_painter.clip_rect());
+                                            hover_bands.push((index, band));
+                                        }
                                         ui.painter().rect_filled(cell, 0.0, fill);
                                         if ui.add(egui::Checkbox::without_text(&mut checked).indeterminate(partial)).changed() {
                                             select_studies(&group.studies, &mut self.selected, checked);
@@ -897,16 +944,15 @@ impl Worklist {
                                             } else if i == 1 {
                                                 ui.add(egui::Label::new(egui::RichText::new(&s.patient_id).strong()).truncate());
                                             } else if i == 10 {
-                                                ui.add(egui::Label::new(egui::RichText::new(format!("{} {}", group.studies.len(),
-                                                    l.text("Studien", "studies"))).small()).truncate());
+                                                ui.add(egui::Label::new(egui::RichText::new(study_count_label(group.studies.len(), l)).small()).truncate());
                                             }
                                         });
                                     }
-                                    if collapsed {
-                                        patient_tooltip(&row.response(), &group.studies, l, locale, small_font.clone(), dark, link);
-                                    }
                                 }
                                 VisibleRow::Study(s) => {
+                                    // All unselected study rows have the same background.
+                                    // Keep the explicit selection highlight, not alternating stripes.
+                                    row.set_hovered(false);
                                     row.set_selected(self.selected.contains(&s.id));
                                     row.col(|ui| {
                                         let mut selected = self.selected.contains(&s.id);
@@ -939,6 +985,50 @@ impl Worklist {
                         let body = result_grid_body(body_output.inner_rect, top,
                             content_height, body_height);
                         paint_column_grid(&header_painter, top, body, &grid_edges, &patient_bands);
+                    }
+                    // Evaluate hover after all cells are drawn. A stable patient ID and
+                    // explicit repaint deadline make the tooltip work even when the mouse
+                    // is stationary over a blank cell, the name or another child widget.
+                    let (hover_pointer, now, pressed) = ui.input(|input| (
+                        input.pointer.hover_pos(), input.time, input.pointer.any_down()));
+                    let tooltip_style = TooltipStyle { locale, font: small_font, dark, link };
+                    if let Some(pos) = hover_pointer.filter(|_| !pressed && self.dialog.is_none() && self.column_drag.is_none()) {
+                        let retained = self.patient_hover.as_ref().and_then(|hover| {
+                            hover_bands.iter().find(|(i, _)| {
+                                let patient_id = &groups[*i].patient.patient_id;
+                                *patient_id == hover.patient_id
+                                    && self.collapsed_patients.contains(patient_id)
+                                    && hover.contains_popup(pos)
+                            })
+                        });
+                        let target = retained.or_else(|| hover_bands.iter().find(|(i, rect)| {
+                            rect.is_positive() && rect.contains(pos)
+                                && self.collapsed_patients.contains(&groups[*i].patient.patient_id)
+                        }));
+                        if let Some(&(index, band)) = target {
+                            let group = &groups[index];
+                            let patient_id = &group.patient.patient_id;
+                            if self.patient_hover.as_ref().is_none_or(|hover| hover.patient_id != *patient_id) {
+                                self.patient_hover = Some(PatientHover {
+                                    patient_id: patient_id.clone(), since: now,
+                                    anchor: egui::pos2(pos.x, band.bottom()), popup: None,
+                                });
+                            }
+                            if let Some(hover) = &mut self.patient_hover {
+                                let remaining = hover.remaining(now);
+                                if remaining > 0.0 {
+                                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+                                } else {
+                                    hover.popup = patient_tooltip(&header_painter,
+                                        interaction_id.with(("patient_tooltip", patient_id)),
+                                        hover.anchor, &group.studies, l, &tooltip_style);
+                                }
+                            }
+                        } else {
+                            self.patient_hover = None;
+                        }
+                    } else {
+                        self.patient_hover = None;
                     }
                     if rows.is_empty() {
                         ui.label(l.text("Keine passenden Demo-Studien", "No matching demo studies"));
@@ -1123,6 +1213,26 @@ mod tests{
         let filtered: Vec<_> = rows.into_iter().filter(|s| s.date == DEMO_TODAY).collect();
         let filtered_groups = group_patients(&filtered);
         assert_eq!(filtered_groups.iter().find(|g| g.patient.patient_id == "TEST-04").unwrap().studies.len(), 2);
+    }
+
+    #[test]
+    fn patient_hover_delay_and_popup_retention() {
+        let mut hover = PatientHover {
+            patient_id: "TEST-04".into(), since: 10.0, anchor: egui::pos2(100.0, 100.0),
+            popup: None,
+        };
+        assert_eq!(hover.remaining(10.0), 0.5);
+        assert_eq!(hover.remaining(10.25), 0.25);
+        assert_eq!(hover.remaining(10.5), 0.0);
+        assert_eq!(hover.remaining(11.0), 0.0);
+        assert!(!hover.contains_popup(egui::pos2(110.0, 110.0)));
+        hover.popup = Some(egui::Rect::from_min_max(egui::pos2(100.0, 102.0), egui::pos2(400.0, 180.0)));
+        assert!(hover.contains_popup(egui::pos2(110.0, 110.0)));
+        assert!(hover.contains_popup(egui::pos2(100.0, 100.0)));
+        assert!(!hover.contains_popup(egui::pos2(450.0, 180.0)));
+        assert_eq!(study_count_label(1, Language::German), "1 Studie");
+        assert_eq!(study_count_label(2, Language::German), "2 Studien");
+        assert_eq!(study_count_label(1, Language::English), "1 study");
     }
 
     #[test]
